@@ -4,11 +4,19 @@
 #PBS -l walltime=06:00:00
 #PBS -J 1-24
 
-set -u
+set -euo pipefail
 
-PROJECT_HOME="/storage/brno2/home/furdav/CMA-ES"
-TRAIN_EXPERIMENT="full_run"
-EVAL_EXPERIMENT="full_run_phase3"
+PROJECT_HOME="${PROJECT_HOME:-/storage/brno2/home/furdav/CMA-ES}"
+TRAIN_EXPERIMENT="${TRAIN_EXPERIMENT:-full_run_v2}"
+EVAL_EXPERIMENT="${EVAL_EXPERIMENT:-full_run_v2_eval}"
+SIF="${SIF:-pytorch_env.sif}"
+DIMENSION="${DIMENSION:-5}"
+INSTANCES_START="${INSTANCES_START:-1}"
+INSTANCES_END="${INSTANCES_END:-15}"
+SEED="${SEED:-42}"
+MAX_GENERATIONS="${MAX_GENERATIONS:-10000}"
+MAX_TRUE_EVALS="${MAX_TRUE_EVALS:-1000}"
+POP_SIZE="${POP_SIZE:-10}"
 
 cd "$SCRATCHDIR"
 
@@ -39,18 +47,18 @@ if [ ! -f "$CHECKPOINT" ]; then
   exit 1
 fi
 
-singularity exec pytorch_env.sif python -m venv --system-site-packages venv_eval
-singularity exec pytorch_env.sif venv_eval/bin/pip install --no-cache-dir -e .
+singularity exec "$SIF" python -m venv --system-site-packages venv_eval
+singularity exec "$SIF" venv_eval/bin/pip install --no-cache-dir -e .
 
-singularity exec pytorch_env.sif venv_eval/bin/python examples/run_coco_experiment.py \
+singularity exec "$SIF" venv_eval/bin/python examples/run_coco_experiment.py \
   --experiment_name "$EVAL_EXPERIMENT" \
-  --dimension 5 \
-  --instances_start 1 \
-  --instances_end 15 \
-  --seed 42 \
-  --max_generations 10000 \
-  --max_true_evals 1000 \
-  --pop_size 10 \
+  --dimension "$DIMENSION" \
+  --instances_start "$INSTANCES_START" \
+  --instances_end "$INSTANCES_END" \
+  --seed "$SEED" \
+  --max_generations "$MAX_GENERATIONS" \
+  --max_true_evals "$MAX_TRUE_EVALS" \
+  --pop_size "$POP_SIZE" \
   --device cpu \
   --function_id "$PBS_ARRAY_INDEX"
 

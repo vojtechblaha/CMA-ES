@@ -15,7 +15,6 @@ from pathlib import Path
 
 import numpy as np
 
-
 VERSION = "2026-06-04-coco-ecdf-table-compatible-with-plot-generator"
 DEFAULT_TARGETS = np.logspace(2, -8, 51)
 
@@ -86,7 +85,10 @@ def parse_args() -> argparse.Namespace:
         type=int,
         nargs="+",
         required=True,
-        help="Raw evaluation budgets, e.g. --evals_per_dim 50 100 200 500 1000",
+        help=(
+            "Evaluation budgets per dimension; each value is multiplied by --dim. "
+            "For raw budgets 50 100 200 500 1000 in dimension 5, pass 10 20 40 100 200."
+        ),
     )
 
     p.add_argument("--targets", type=float, nargs="*", default=None)
@@ -749,10 +751,7 @@ def ratio_at_evals(hit_data: HitData | None, eval_budgets: list[int]) -> dict[in
 
     hits = np.asarray(hit_data.hits, dtype=float)
 
-    return {
-        b: float(np.count_nonzero(hits <= b) / hit_data.n_pairs)
-        for b in eval_budgets
-    }
+    return {b: float(np.count_nonzero(hits <= b) / hit_data.n_pairs) for b in eval_budgets}
 
 
 def merge_hit_data(items: list[HitData]) -> HitData | None:
@@ -1059,7 +1058,9 @@ def main() -> int:
             )
         )
 
-    aggregate_path = args.out / f"bbob_f{args.first_func}_to_f{args.last_func}_dim{args.dim}_target_ratios_aggregate.csv"
+    aggregate_path = (
+        args.out / f"bbob_f{args.first_func}_to_f{args.last_func}_dim{args.dim}_target_ratios_aggregate.csv"
+    )
     write_csv(aggregate_path, aggregate_rows, eval_budgets)
     print(f"[OK] saved {aggregate_path}")
 

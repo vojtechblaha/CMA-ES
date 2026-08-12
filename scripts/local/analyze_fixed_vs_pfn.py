@@ -10,7 +10,7 @@ import numpy as np
 
 from coco_eval_table import DEFAULT_TARGETS, cocopp_hit_data, ratio_at_evals
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
@@ -45,6 +45,13 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Compare fixed-surrogate COCO target-hit ratios with PFN results.")
     parser.add_argument("--fixed-root", type=Path, default=Path("results/fixed"))
     parser.add_argument("--pfn-tables", type=Path, default=Path("eval_results/eval_tables"))
+    parser.add_argument(
+        "--pfn-exdata",
+        type=Path,
+        default=None,
+        help="Read PFN COCO data directly instead of --pfn-tables.",
+    )
+    parser.add_argument("--pfn-experiment", default="full_run_phase3")
     parser.add_argument("--out", type=Path, default=Path("eval_results/fixed_vs_pfn"))
     return parser.parse_args()
 
@@ -74,6 +81,30 @@ def read_pfn_rows(table_dir: Path) -> list[dict]:
             "pairs": int(local["pairs"]),
         }
         result.update({f"evals_{b}": float(local[f"evals_{b}"]) for b in BUDGETS})
+        rows.append(result)
+    return rows
+
+
+def compute_pfn_rows(exdata: Path, experiment: str) -> list[dict]:
+    rows: list[dict] = []
+    targets = np.sort(DEFAULT_TARGETS)[::-1]
+    for function_id in range(1, 25):
+        function_dir = exdata / f"{experiment}_bbob_dim5_f{function_id}"
+        hit_data = cocopp_hit_data(function_dir, 5, function_id, targets)
+        if hit_data is None:
+            raise RuntimeError(f"Could not load PFN COCO data from {function_dir}")
+        ratios = ratio_at_evals(hit_data, BUDGETS)
+        group_key, group_label = group_for_function(function_id)
+        result = {
+            "method": "PFN",
+            "method_type": "trained",
+            "function": function_id,
+            "group": group_key,
+            "group_label": group_label,
+            "runs": hit_data.n_runs,
+            "pairs": hit_data.n_pairs,
+        }
+        result.update({f"evals_{budget}": ratios[budget] for budget in BUDGETS})
         rows.append(result)
     return rows
 
@@ -179,7 +210,11 @@ def write_csv(path: Path, rows: list[dict]) -> None:
 
 def main() -> int:
     args = parse_args()
-    rows = read_pfn_rows(args.pfn_tables) + compute_fixed_rows(args.fixed_root)
+    if args.pfn_exdata is None:
+        pfn_rows = read_pfn_rows(args.pfn_tables)
+    else:
+        pfn_rows = compute_pfn_rows(args.pfn_exdata, args.pfn_experiment)
+    rows = pfn_rows + compute_fixed_rows(args.fixed_root)
     add_budget_mean(rows)
     group_rows = aggregate_groups(rows)
     comparison = build_comparison(rows, group_rows)
