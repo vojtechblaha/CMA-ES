@@ -35,8 +35,7 @@ class CocoExperimentRunner:
         )
         algorithm_name = logging_cfg.coco_algorithm_name or f"pfn_cmaes/{run_cfg.experiment_name}"
         algorithm_info = logging_cfg.coco_algorithm_info or (
-            "PFN-driven surrogate-assisted CMA-ES; "
-            f"function={run_cfg.function_id}, dim={run_cfg.dimension}, seed={run_cfg.seed}"
+            f"Surrogate-assisted CMA-ES; function={run_cfg.function_id}, dim={run_cfg.dimension}, seed={run_cfg.seed}"
         )
 
         observer_options = (
@@ -59,7 +58,7 @@ class CocoExperimentRunner:
         suite = cocoex.Suite(
             "bbob",
             f"instances: {instances_str}",
-            f"dimensions: {run_cfg.dimension} function_indices: {run_cfg.function_id}"
+            f"dimensions: {run_cfg.dimension} function_indices: {run_cfg.function_id}",
         )
 
         for problem in suite:

@@ -9,12 +9,11 @@ from pathlib import Path
 import cocopp
 import numpy as np
 
-from coco_eval_table import DEFAULT_TARGETS
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from coco_eval_table import DEFAULT_TARGETS  # noqa: E402
 
 GROUPS = {
     "f6-f9": range(6, 10),

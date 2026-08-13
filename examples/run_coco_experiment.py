@@ -15,6 +15,10 @@ from pfn_cmaes.config import (
     RunConfig,
     SurrogateSpec,
 )
+from pfn_cmaes.decision.baseline_models import (
+    RoundRobinDecisionModel,
+    UniformRandomDecisionModel,
+)
 from pfn_cmaes.decision.pfn_model import (
     PFNDecisionConfig,
     PFNDecisionModel,
@@ -67,7 +71,30 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Bypass PFN and always choose this surrogate bundle in decision mode.",
     )
+    parser.add_argument(
+        "--selection_policy",
+        choices=("pfn", "uniform_random", "round_robin"),
+        default="pfn",
+        help="Decision policy used when --fixed_surrogate is not set.",
+    )
+    parser.add_argument(
+        "--selector_seed",
+        type=int,
+        default=0,
+        help="RNG seed for uniform_random; independent of --seed used by CMA-ES.",
+    )
+    parser.add_argument(
+        "--round_robin_offset",
+        type=int,
+        default=0,
+        help="Starting offset for the deterministic round-robin policy.",
+    )
     parser.add_argument("--output_dir", type=Path, default=Path("results"))
+    parser.add_argument(
+        "--skip_coco_postprocessing",
+        action="store_true",
+        help="Keep raw COCO data but skip per-job HTML report generation.",
+    )
 
     parser.add_argument("--train_epochs", type=int, default=25)
     parser.add_argument("--train_batch_size", type=int, default=32)
@@ -377,6 +404,9 @@ def build_or_load_decision_model(
     args: argparse.Namespace,
     surrogate_names: Sequence[str],
 ) -> DecisionModel:
+    if args.fixed_surrogate is not None and args.selection_policy != "pfn":
+        raise ValueError("--fixed_surrogate cannot be combined with a non-PFN --selection_policy.")
+
     if args.fixed_surrogate is not None:
         if args.fixed_surrogate not in surrogate_names:
             raise ValueError(
@@ -385,6 +415,14 @@ def build_or_load_decision_model(
             )
         print(f"[decision_model] using fixed surrogate: {args.fixed_surrogate}")
         return FixedSurrogateDecisionModel(args.fixed_surrogate)
+
+    if args.selection_policy == "uniform_random":
+        print(f"[decision_model] using uniform random selector with seed={args.selector_seed}")
+        return UniformRandomDecisionModel(selector_seed=args.selector_seed)
+
+    if args.selection_policy == "round_robin":
+        print(f"[decision_model] using round robin selector with offset={args.round_robin_offset}")
+        return RoundRobinDecisionModel(start_offset=args.round_robin_offset)
 
     checkpoint_path = build_checkpoint_path(
         output_dir=args.output_dir,
@@ -432,6 +470,11 @@ def build_experiment_config(args: argparse.Namespace) -> ExperimentConfig:
     )
 
     x0 = np.zeros(args.dimension, dtype=float)
+    selection_description = (
+        f"fixed_surrogate={args.fixed_surrogate}"
+        if args.fixed_surrogate is not None
+        else f"selection_policy={args.selection_policy}; selector_seed={args.selector_seed}"
+    )
 
     return ExperimentConfig(
         run=run_cfg,
@@ -446,7 +489,15 @@ def build_experiment_config(args: argparse.Namespace) -> ExperimentConfig:
         surrogate_specs=surrogate_specs,
         decision_model=decision_model,
         dataset=DatasetConfig(generate_dataset=args.generate_dataset),
-        logging=LoggingConfig(output_dir=args.output_dir),
+        logging=LoggingConfig(
+            output_dir=args.output_dir,
+            enable_coco_postprocessing=not args.skip_coco_postprocessing,
+            coco_algorithm_info=(
+                "Surrogate-assisted CMA-ES; "
+                f"{selection_description}; "
+                f"function={args.function_id}; dim={args.dimension}; optimizer_seed={args.seed}"
+            ),
+        ),
     )
 
 

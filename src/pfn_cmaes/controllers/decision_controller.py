@@ -36,6 +36,7 @@ class DecisionController:
         candidate_x: np.ndarray,
         optimizer_state: dict,
         generation_index: int,
+        run_metadata: dict | None = None,
     ) -> tuple[SurrogateBundle, SurrogateDecision]:
         """
         Build the decision state, query the decision model, and return the
@@ -53,6 +54,9 @@ class DecisionController:
             Optimizer descriptors exposed to the decision model.
         generation_index:
             Index of the current generation.
+        run_metadata:
+            Stable run identifiers. Decision models may use these for
+            reproducibility; the PFN feature representation ignores them.
 
         Returns
         -------
@@ -135,7 +139,7 @@ class DecisionController:
             incumbent_x=incumbent_x.copy(),
             incumbent_y=float(incumbent_y),
             optimizer_state=optimizer_state,
-            metadata={},
+            metadata=dict(run_metadata or {}),
         )
 
         decision = self.decision_model.score(

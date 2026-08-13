@@ -88,6 +88,7 @@ class PFNSurrogateExperiment:
                     candidate_x=candidate_x,
                     optimizer_state=optimizer.get_state(),
                     generation_index=generation_index,
+                    run_metadata=run_meta,
                 )
                 optimizer_state_before = optimizer.get_state()
                 if hasattr(chosen_bundle.surrogate, "set_optimizer_state"):
