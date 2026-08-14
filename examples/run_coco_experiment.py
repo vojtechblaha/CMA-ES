@@ -471,9 +471,9 @@ def build_experiment_config(args: argparse.Namespace) -> ExperimentConfig:
 
     x0 = np.zeros(args.dimension, dtype=float)
     selection_description = (
-        f"fixed_surrogate={args.fixed_surrogate}"
+        f"fixed-{args.fixed_surrogate}"
         if args.fixed_surrogate is not None
-        else f"selection_policy={args.selection_policy}; selector_seed={args.selector_seed}"
+        else f"policy-{args.selection_policy}_selectorseed-{args.selector_seed}"
     )
 
     return ExperimentConfig(
@@ -493,9 +493,7 @@ def build_experiment_config(args: argparse.Namespace) -> ExperimentConfig:
             output_dir=args.output_dir,
             enable_coco_postprocessing=not args.skip_coco_postprocessing,
             coco_algorithm_info=(
-                "Surrogate-assisted CMA-ES; "
-                f"{selection_description}; "
-                f"function={args.function_id}; dim={args.dimension}; optimizer_seed={args.seed}"
+                f"{selection_description}_f-{args.function_id}_d-{args.dimension}_optseed-{args.seed}"
             ),
         ),
     )

@@ -55,7 +55,7 @@ cp -r "$PROJECT_HOME/src" "$PROJECT_HOME/examples" "$PROJECT_HOME/scripts" .
 cp "$PROJECT_HOME/pyproject.toml" .
 
 singularity exec "$SIF_PATH" python -m venv --system-site-packages venv_dynamic
-singularity exec "$SIF_PATH" venv_dynamic/bin/pip install --no-cache-dir -e .
+singularity exec "$SIF_PATH" venv_dynamic/bin/pip install --no-cache-dir --no-deps -e .
 
 singularity exec "$SIF_PATH" venv_dynamic/bin/python scripts/local/verify_coco_instances.py \
   --function-id "$FUNCTION_ID" \

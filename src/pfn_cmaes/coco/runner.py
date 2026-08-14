@@ -12,6 +12,14 @@ from ..types import RunSummary
 from .objectives import CocoProblemWrapper
 
 
+def coco_safe_token(value: str, max_length: int) -> str:
+    """Return a short, whitespace-free value for COCO observer options."""
+    safe = "".join(character if character.isalnum() or character in "._-" else "_" for character in str(value))
+    if not safe:
+        raise ValueError("COCO observer option values must not be empty.")
+    return safe[:max_length]
+
+
 class CocoExperimentRunner:
     """Runs the PFN-surrogate experiment over selected COCO instances."""
 
@@ -29,13 +37,19 @@ class CocoExperimentRunner:
         if not logging_cfg.enable_coco_observer:
             return None
 
-        result_folder = (
+        result_folder = coco_safe_token(
             logging_cfg.coco_result_folder
-            or f"{run_cfg.experiment_name}_bbob_dim{run_cfg.dimension}_f{run_cfg.function_id}"
+            or f"{run_cfg.experiment_name}_bbob_dim{run_cfg.dimension}_f{run_cfg.function_id}",
+            max_length=80,
         )
-        algorithm_name = logging_cfg.coco_algorithm_name or f"pfn_cmaes/{run_cfg.experiment_name}"
-        algorithm_info = logging_cfg.coco_algorithm_info or (
-            f"Surrogate-assisted CMA-ES; function={run_cfg.function_id}, dim={run_cfg.dimension}, seed={run_cfg.seed}"
+        algorithm_name = coco_safe_token(
+            logging_cfg.coco_algorithm_name or f"pfn_cmaes_{run_cfg.experiment_name}",
+            max_length=40,
+        )
+        algorithm_info = coco_safe_token(
+            logging_cfg.coco_algorithm_info
+            or f"surrogate_cmaes_f-{run_cfg.function_id}_d-{run_cfg.dimension}_seed-{run_cfg.seed}",
+            max_length=80,
         )
 
         observer_options = (
@@ -86,8 +100,9 @@ class CocoExperimentRunner:
             return None
 
         run = self.base_config.run
-        result_folder = (
-            logging_cfg.coco_result_folder or f"{run.experiment_name}_bbob_dim{run.dimension}_f{run.function_id}"
+        result_folder = coco_safe_token(
+            logging_cfg.coco_result_folder or f"{run.experiment_name}_bbob_dim{run.dimension}_f{run.function_id}",
+            max_length=80,
         )
 
         # cocoex writes results under exdata/
