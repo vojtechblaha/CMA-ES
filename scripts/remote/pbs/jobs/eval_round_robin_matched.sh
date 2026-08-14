@@ -52,8 +52,13 @@ cp "$PROJECT_HOME/pyproject.toml" .
 singularity exec "$SIF_PATH" python -m venv --system-site-packages venv_dynamic
 singularity exec "$SIF_PATH" venv_dynamic/bin/python -m pip install --no-cache-dir --no-deps \
   coco-experiment==2.8.2 \
-  cma==4.4.4
-singularity exec "$SIF_PATH" venv_dynamic/bin/python -m pip install --no-cache-dir --no-deps -e .
+  cma==4.4.4 \
+  scipy==1.15.3 \
+  scikit-learn==1.7.2 \
+  joblib==1.5.3 \
+  threadpoolctl==3.6.0
+singularity exec "$SIF_PATH" venv_dynamic/bin/python -m pip install \
+  --no-cache-dir --no-deps --no-build-isolation -e .
 singularity exec "$SIF_PATH" venv_dynamic/bin/python -c \
   'import cma, cocoex, numpy, sklearn, torch; print("Runtime dependency preflight passed")'
 
