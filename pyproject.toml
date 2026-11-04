@@ -10,6 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.24",
+    "scipy>=1.10",
     "cma>=3.3.0",
     "coco-experiment>=2.8.2",
     "matplotlib>=3.8.4",

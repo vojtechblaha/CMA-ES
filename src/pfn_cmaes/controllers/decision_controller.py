@@ -36,6 +36,7 @@ class DecisionController:
         candidate_x: np.ndarray,
         optimizer_state: dict,
         generation_index: int,
+        state_metadata: dict | None = None,
     ) -> tuple[SurrogateBundle, SurrogateDecision]:
         """
         Build the decision state, query the decision model, and return the
@@ -135,7 +136,7 @@ class DecisionController:
             incumbent_x=incumbent_x.copy(),
             incumbent_y=float(incumbent_y),
             optimizer_state=optimizer_state,
-            metadata={},
+            metadata=dict(state_metadata or {}),
         )
 
         decision = self.decision_model.score(

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Sequence
 
@@ -21,10 +23,13 @@ from pfn_cmaes.decision.pfn_model import (
     PFNStateFeaturizer,
 )
 from pfn_cmaes.interfaces import DecisionModel
+from pfn_cmaes.landscape_features import FEATURE_EXTRACTORS, LandscapeFeatureExtractor
 from pfn_cmaes.optimizers.cmaes import PyCMAOptimizerBackend
+from pfn_cmaes.ranking import PREDICTION_TARGETS, RANKING_METRICS, checkpoint_filename
 from pfn_cmaes.stubs.decision_models import (
     PFNBackboneConfig,
     SetConditionedPFNBackbone,
+    UniformDecisionModel,
 )
 from pfn_cmaes.stubs.evolution_controls import (
     AdaptiveModelLifelengthControl,
@@ -47,7 +52,7 @@ from pfn_cmaes.training.decision_model_trainer import (
 from pfn_cmaes.types import GenerationState, SurrogateDecision
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="PFN-driven surrogate-assisted CMA-ES on COCO.")
     parser.add_argument("--experiment_name", type=str, required=True)
     parser.add_argument("--function_id", type=int, default=1)
@@ -59,8 +64,54 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max_true_evals", type=int, default=500)
     parser.add_argument("--sigma0", type=float, default=2.0)
     parser.add_argument("--pop_size", type=int, default=10)
-    parser.add_argument("--generate_dataset", action="store_true")
-    parser.add_argument("--train_decision_model", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--generate_dataset", action="store_true")
+    mode.add_argument("--train_decision_model", action="store_true")
+    parser.add_argument("--prediction_target", choices=PREDICTION_TARGETS, default="improvement")
+    parser.add_argument("--model_type", choices=("custom_pfn", "tabpfn_v3"), default="custom_pfn")
+    parser.add_argument("--feature_extractor", choices=FEATURE_EXTRACTORS, default="ela")
+    parser.add_argument(
+        "--feature_seed", type=int, default=42, help="Fixed extractor seed, independent of the CMA-ES run seed."
+    )
+    parser.add_argument(
+        "--landscape_project_dir", type=Path, default=Path(__file__).resolve().parents[1] / "landscape_analysis"
+    )
+    parser.add_argument(
+        "--context_experiment",
+        default=None,
+        help="Experiment containing the feature/ranking bank; defaults to experiment_name.",
+    )
+    parser.add_argument("--context_size", type=int, default=1000)
+    parser.add_argument("--tabpfn_estimators", type=int, default=2)
+    parser.add_argument(
+        "--attention_features",
+        type=int,
+        default=64,
+        help="Output width of the learned attention encoder (auxiliary MLP is discarded).",
+    )
+    parser.add_argument(
+        "--ranking_metric",
+        choices=RANKING_METRICS,
+        default="kendall",
+        help="Ranking distance computed at training time; use the same metric at testing.",
+    )
+    parser.add_argument(
+        "--evolution_control",
+        choices=tuple(COMMON_CONTROLS),
+        default=None,
+        help="Common control in ranking mode (default: top_fraction).",
+    )
+    parser.add_argument(
+        "--evolution_control_kwargs",
+        type=json.loads,
+        default={},
+        help='JSON constructor overrides, e.g. {"fraction": 0.3}.',
+    )
+    parser.add_argument(
+        "--no_coco_postprocessing",
+        action="store_true",
+        help="Skip HTML reports; retain the COCO observer and optimization logs.",
+    )
     parser.add_argument(
         "--fixed_surrogate",
         type=str,
@@ -79,7 +130,53 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--train_steps_per_epoch", type=int, default=0)
     parser.add_argument("--device", type=str, default="cpu")
 
-    return parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.model_type == "tabpfn_v3" and args.prediction_target != "ranking":
+        parser.error("--model_type tabpfn_v3 requires --prediction_target ranking")
+    if args.context_size < 1 or args.tabpfn_estimators < 1:
+        parser.error("context_size and tabpfn_estimators must be positive")
+    if not isinstance(args.evolution_control_kwargs, dict):
+        parser.error("--evolution_control_kwargs must be a JSON object")
+    if args.prediction_target != "ranking" and (args.evolution_control or args.evolution_control_kwargs):
+        parser.error("Common evolution control options require --prediction_target ranking")
+    if args.prediction_target != "ranking" and args.ranking_metric != "kendall":
+        parser.error("--ranking_metric requires --prediction_target ranking")
+    return args
+
+
+# Defaults match the corresponding controls in the original seven-policy portfolio.
+COMMON_CONTROLS = {
+    "top_fraction": (EvaluateTopFraction, {"fraction": 0.5}),
+    "uncertainty": (TopFractionPlusUncertaintyControl, {"top_fraction": 0.3, "uncertainty_fraction": 0.2}),
+    "lifelength": (
+        AdaptiveModelLifelengthControl,
+        {
+            "initial_lifelength": 1,
+            "max_lifelength": 5,
+            "min_lifelength": 1,
+            "top_fraction": 0.5,
+            "good_agreement_threshold": 0.7,
+            "bad_agreement_threshold": 0.3,
+        },
+    ),
+    "dts": (
+        DoublyTrainedControl,
+        {
+            "refresh_interval": 5,
+            "partial_fraction": 0.3,
+            "exploit_multiplier_if_good": 1.2,
+            "exploit_multiplier_if_bad": 0.8,
+            "agreement_threshold": 0.65,
+        },
+    ),
+    "all": (EvaluateAll, {}),
+}
+
+
+def common_control_metadata(specs: Sequence[SurrogateSpec], prediction_target: str) -> dict | None:
+    if prediction_target != "ranking":
+        return None
+    return {"class": specs[0].evolution_control_cls.__name__, "kwargs": dict(specs[0].evolution_control_kwargs)}
 
 
 class FixedSurrogateDecisionModel(DecisionModel):
@@ -102,11 +199,15 @@ class FixedSurrogateDecisionModel(DecisionModel):
         )
 
 
-def build_surrogate_specs() -> list[SurrogateSpec]:
+def build_surrogate_specs(
+    prediction_target: str = "improvement",
+    evolution_control: str = "top_fraction",
+    evolution_control_kwargs: dict | None = None,
+) -> list[SurrogateSpec]:
     """
     Build the experimental set of surrogate + evolution-control bundles.
     """
-    return [
+    specs = [
         SurrogateSpec(
             name="lq_linear_top50",
             surrogate_cls=LocalLinearSurrogate,
@@ -229,6 +330,35 @@ def build_surrogate_specs() -> list[SurrogateSpec]:
         ),
     ]
 
+    if prediction_target == "improvement":
+        return specs
+    if prediction_target != "ranking":
+        raise ValueError(f"Unknown prediction target: {prediction_target!r}")
+    control_cls, defaults = COMMON_CONTROLS[evolution_control]
+    kwargs = {**defaults, **(evolution_control_kwargs or {})}
+    control_cls(**kwargs)  # Validate constructor parameters before any expensive work.
+    # GP appears twice and real_only reuses LocalLinear in the original portfolio.
+    model_names = {
+        "lq_linear_top50": "lq_linear",
+        "lq_quadratic_top30": "lq_quadratic",
+        "gp_matern_dts": "gp_matern",
+        "rf_lifelength": "rf",
+        "svm_rank_top50": "svm_rank",
+    }
+    return [
+        replace(
+            spec, name=model_names[spec.name], evolution_control_cls=control_cls, evolution_control_kwargs=dict(kwargs)
+        )
+        for spec in specs
+        if spec.name in model_names
+    ]
+
+
+def specs_from_args(args: argparse.Namespace) -> list[SurrogateSpec]:
+    return build_surrogate_specs(
+        args.prediction_target, args.evolution_control or "top_fraction", args.evolution_control_kwargs
+    )
+
 
 def build_bootstrap_state(
     dimension: int,
@@ -318,8 +448,20 @@ def build_checkpoint_path(
     experiment_name: str,
     dimension: int,
     function_id: int,
+    prediction_target: str = "improvement",
+    ranking_metric: str = "kendall",
 ) -> Path:
-    return output_dir / experiment_name / "models" / f"decision_model_dim{dimension}_heldout_f{function_id}.pt"
+    return (
+        output_dir
+        / experiment_name
+        / "models"
+        / checkpoint_filename(
+            dimension,
+            function_id,
+            prediction_target,
+            ranking_metric,
+        )
+    )
 
 
 def build_trained_pfn_decision_model(
@@ -327,8 +469,18 @@ def build_trained_pfn_decision_model(
     checkpoint_path: Path,
     surrogate_names: Sequence[str],
     device: str = "cpu",
+    prediction_target: str = "improvement",
+    ranking_metric: str = "kendall",
+    common_evolution_control: dict | None = None,
 ) -> PFNDecisionModel:
     checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=True)
+    if checkpoint.get("prediction_target", "improvement") != prediction_target:
+        raise ValueError("Checkpoint prediction target does not match --prediction_target.")
+    if prediction_target == "ranking":
+        if checkpoint.get("ranking_metric") != ranking_metric:
+            raise ValueError("Checkpoint metric does not match --ranking_metric.")
+        if checkpoint.get("common_evolution_control") != common_evolution_control:
+            raise ValueError("Checkpoint evolution control does not match runtime configuration.")
 
     trained_names = list(checkpoint.get("surrogate_names", []))
     if trained_names and list(surrogate_names) != trained_names:
@@ -367,6 +519,8 @@ def build_trained_pfn_decision_model(
         include_optimizer_features_in_context=bool(pfn_config_dict.get("include_optimizer_features_in_context", True)),
         temperature=float(pfn_config_dict.get("temperature", 1.0)),
         tie_margin=float(pfn_config_dict.get("tie_margin", 1e-3)),
+        prediction_target=prediction_target,
+        ranking_metric=ranking_metric,
     )
 
     return PFNDecisionModel(backbone=backbone, config=pfn_config)
@@ -376,7 +530,11 @@ def build_or_load_decision_model(
     *,
     args: argparse.Namespace,
     surrogate_names: Sequence[str],
+    feature_extractor: LandscapeFeatureExtractor | None = None,
 ) -> DecisionModel:
+    if args.generate_dataset:
+        # Dataset generation never queries the selector.
+        return UniformDecisionModel()
     if args.fixed_surrogate is not None:
         if args.fixed_surrogate not in surrogate_names:
             raise ValueError(
@@ -386,11 +544,36 @@ def build_or_load_decision_model(
         print(f"[decision_model] using fixed surrogate: {args.fixed_surrogate}")
         return FixedSurrogateDecisionModel(args.fixed_surrogate)
 
+    if args.model_type == "tabpfn_v3":
+        from pfn_cmaes.decision.tabpfn_model import LandscapeContextBank, TabPFNV3DecisionModel
+
+        if feature_extractor is None:
+            raise ValueError("TabPFNv3 requires a landscape feature extractor.")
+        context_root = args.output_dir / (args.context_experiment or args.experiment_name)
+        if args.feature_extractor == "tabpfn_attention":
+            from pfn_cmaes.training.attention_trainer import attention_bank_root
+
+            context_root = attention_bank_root(context_root, feature_extractor.protocol)
+        bank = LandscapeContextBank(
+            context_root,
+            dimension=args.dimension,
+            excluded_function=args.function_id,
+            surrogate_names=list(surrogate_names),
+            feature_protocol=feature_extractor.protocol,
+            common_evolution_control=common_control_metadata(specs_from_args(args), args.prediction_target),
+            ranking_metric=args.ranking_metric,
+            context_size=args.context_size,
+        )
+        print(f"[tabpfn_v3] context pool={len(bank.x)}, excluded_function={args.function_id}, k={args.context_size}")
+        return TabPFNV3DecisionModel(bank, device=args.device, seed=args.seed, n_estimators=args.tabpfn_estimators)
+
     checkpoint_path = build_checkpoint_path(
         output_dir=args.output_dir,
         experiment_name=args.experiment_name,
         dimension=args.dimension,
         function_id=args.function_id,
+        prediction_target=args.prediction_target,
+        ranking_metric=args.ranking_metric,
     )
 
     if checkpoint_path.exists():
@@ -399,8 +582,13 @@ def build_or_load_decision_model(
             checkpoint_path=checkpoint_path,
             surrogate_names=surrogate_names,
             device=args.device,
+            prediction_target=args.prediction_target,
+            ranking_metric=args.ranking_metric,
+            common_evolution_control=common_control_metadata(specs_from_args(args), args.prediction_target),
         )
 
+    if args.prediction_target == "ranking":
+        raise FileNotFoundError(f"Ranking checkpoint not found: {checkpoint_path}. Run --train_decision_model first.")
     print("[decision_model] checkpoint not found, falling back to dummy backbone")
     return build_dummy_pfn_decision_model(
         dimension=args.dimension,
@@ -412,13 +600,42 @@ def build_or_load_decision_model(
 
 
 def build_experiment_config(args: argparse.Namespace) -> ExperimentConfig:
-    surrogate_specs = build_surrogate_specs()
+    surrogate_specs = specs_from_args(args)
     surrogate_names = [spec.name for spec in surrogate_specs]
+    attention_checkpoint = None
+    if args.model_type == "tabpfn_v3" and args.feature_extractor == "tabpfn_attention" and not args.generate_dataset:
+        from pfn_cmaes.training.attention_trainer import attention_checkpoint_path
+
+        attention_checkpoint = attention_checkpoint_path(
+            args.output_dir / (args.context_experiment or args.experiment_name),
+            args.dimension,
+            args.function_id,
+        )
+        if not attention_checkpoint.is_file():
+            raise FileNotFoundError(
+                f"Missing attention encoder {attention_checkpoint}; run --train_decision_model first."
+            )
+    extractor = (
+        LandscapeFeatureExtractor(
+            args.feature_extractor,
+            project_dir=args.landscape_project_dir,
+            device=args.device,
+            seed=args.feature_seed,
+            attention_checkpoint=attention_checkpoint,
+        )
+        if args.model_type == "tabpfn_v3"
+        else None
+    )
 
     decision_model = build_or_load_decision_model(
         args=args,
         surrogate_names=surrogate_names,
+        feature_extractor=extractor,
     )
+    if attention_checkpoint is not None and (
+        extractor.attention_dimension != args.dimension or extractor.attention_held_out_function != args.function_id
+    ):
+        raise ValueError("Attention encoder dimension/held-out function mismatch.")
 
     run_cfg = RunConfig(
         experiment_name=args.experiment_name,
@@ -445,13 +662,37 @@ def build_experiment_config(args: argparse.Namespace) -> ExperimentConfig:
         },
         surrogate_specs=surrogate_specs,
         decision_model=decision_model,
-        dataset=DatasetConfig(generate_dataset=args.generate_dataset),
-        logging=LoggingConfig(output_dir=args.output_dir),
+        dataset=DatasetConfig(generate_dataset=args.generate_dataset, prediction_target=args.prediction_target),
+        logging=LoggingConfig(output_dir=args.output_dir, enable_coco_postprocessing=not args.no_coco_postprocessing),
+        feature_extractor=extractor,
     )
 
 
 def maybe_train_decision_model(args: argparse.Namespace) -> None:
-    surrogate_specs = build_surrogate_specs()
+    if args.model_type == "tabpfn_v3":
+        if args.feature_extractor == "tabpfn_attention":
+            from pfn_cmaes.training.attention_trainer import train_attention_head
+
+            train_attention_head(
+                root=args.output_dir / (args.context_experiment or args.experiment_name),
+                dimension=args.dimension,
+                held_out_function=args.function_id,
+                project_dir=args.landscape_project_dir,
+                common_control=common_control_metadata(specs_from_args(args), args.prediction_target),
+                device=args.device,
+                feature_seed=args.feature_seed,
+                seed=args.seed,
+                epochs=args.train_epochs,
+                batch_size=args.train_batch_size,
+                learning_rate=args.train_lr,
+                out_dim=args.attention_features,
+                hidden_dim=args.train_hidden_dim,
+                steps_per_epoch=args.train_steps_per_epoch if args.train_steps_per_epoch > 0 else None,
+            )
+            return
+        print("[tabpfn_v3] No offline training: pretrained weights stay frozen; context is constructed at inference.")
+        return
+    surrogate_specs = specs_from_args(args)
     surrogate_names = [spec.name for spec in surrogate_specs]
 
     experiment_root = args.output_dir / args.experiment_name
@@ -468,6 +709,9 @@ def maybe_train_decision_model(args: argparse.Namespace) -> None:
     )
 
     training_config = DecisionTrainingConfig(
+        prediction_target=args.prediction_target,
+        ranking_metric=args.ranking_metric,
+        common_evolution_control=common_control_metadata(surrogate_specs, args.prediction_target),
         batch_size=args.train_batch_size,
         epochs=args.train_epochs,
         learning_rate=args.train_lr,

@@ -5,6 +5,23 @@
 # Spawns 24 parallel jobs for the 24 functions
 #PBS -J 1-24
 
+set -e
+
+# Set these with qsub -v; defaults preserve the original experiment.
+PREDICTION_TARGET="${PREDICTION_TARGET:-improvement}"
+RANKING_METRIC="${RANKING_METRIC:-kendall}"
+EVOLUTION_CONTROL="${EVOLUTION_CONTROL:-top_fraction}"
+MODEL_TYPE="${MODEL_TYPE:-custom_pfn}"
+FEATURE_EXTRACTOR="${FEATURE_EXTRACTOR:-ela}"
+MODE_ARGS=(--prediction_target "$PREDICTION_TARGET" --model_type "$MODEL_TYPE" --feature_extractor "$FEATURE_EXTRACTOR")
+if [ "$PREDICTION_TARGET" = "ranking" ]; then
+  MODE_ARGS+=(--ranking_metric "$RANKING_METRIC" --evolution_control "$EVOLUTION_CONTROL")
+  if [ -n "${EVOLUTION_CONTROL_KWARGS:-}" ]; then
+    MODE_ARGS+=(--evolution_control_kwargs "$EVOLUTION_CONTROL_KWARGS")
+  fi
+fi
+EXPERIMENT="${EXPERIMENT:-full_run}"
+
 # 1. Load standard Python module
 module add python310-modules-gcc
 
@@ -25,10 +42,19 @@ source .venv/bin/activate
 # 6. Install CPU PyTorch
 uv pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
 
+if [ "$MODEL_TYPE" = "tabpfn_v3" ]; then
+  uv pip install -r requirements-tabpfn-v3.txt
+  uv pip install --no-deps pflacco==1.2.2
+  if [ "$FEATURE_EXTRACTOR" = "deepela_medium_50d_r10" ]; then
+    python landscape_analysis/scripts/install_deepela_unified.py
+  fi
+fi
+
 # 7. Run the full pipeline!
 # $PBS_ARRAY_INDEX automatically injects 1 through 24
 python examples/run_coco_experiment.py \
-  --experiment_name full_run \
+  "${MODE_ARGS[@]}" \
+  --experiment_name "$EXPERIMENT" \
   --dimension 5 \
   --instances_start 1 \
   --instances_end 20 \
@@ -39,5 +65,11 @@ python examples/run_coco_experiment.py \
   --generate_dataset \
   --function_id $PBS_ARRAY_INDEX
 
-# 8. Copy everything back to your brno2 home directory safely
-cp -r results /storage/brno2/home/furdav/CMA-ES/
+# 8. Copy only this function's runs; other array tasks own the other functions.
+DESTINATION="/storage/brno2/home/furdav/CMA-ES/results/$EXPERIMENT"
+mkdir -p "$DESTINATION"
+for RUN_DIR in results/"$EXPERIMENT"/f"${PBS_ARRAY_INDEX}"_i*_d5_s42; do
+  if [ -d "$RUN_DIR" ]; then
+    cp -r "$RUN_DIR" "$DESTINATION/"
+  fi
+done

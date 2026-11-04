@@ -12,6 +12,7 @@ from torch import nn
 from torch.utils.data import DataLoader, IterableDataset
 
 from ..decision.pfn_model import PFNDecisionConfig, PFNStateFeaturizer
+from ..ranking import PREDICTION_TARGETS, RANKING_METRICS, checkpoint_filename, ranking_distance, validate_ranks
 from ..stubs.decision_models import PFNBackboneConfig, SetConditionedPFNBackbone
 from ..types import GenerationState
 
@@ -34,7 +35,10 @@ def _safe_float(x: Any, default: float = 0.0) -> float:
 def _is_valid_record(
     record: dict[str, Any],
     surrogate_names: Sequence[str],
+    prediction_target: str = "improvement",
 ) -> bool:
+    if record.get("prediction_target", "improvement") != prediction_target:
+        return False
     history_x = np.asarray(record.get("history_x", []), dtype=np.float32)
     history_y = np.asarray(record.get("history_y", []), dtype=np.float32)
     candidate_x = np.asarray(record.get("candidate_x", []), dtype=np.float32)
@@ -60,6 +64,16 @@ def _is_valid_record(
         return False
     if not _is_finite_scalar(record.get("incumbent_y", np.nan)):
         return False
+    if prediction_target == "ranking":
+        try:
+            validate_ranks(record["true_ranks"], len(candidate_x))
+            if set(record["surrogate_ranks"]) != set(surrogate_names):
+                return False
+            for name in surrogate_names:
+                validate_ranks(record["surrogate_ranks"][name], len(candidate_x))
+        except (KeyError, TypeError, ValueError):
+            return False
+        return True
     if not isinstance(surrogate_scores, dict):
         return False
 
@@ -118,6 +132,34 @@ class DecisionTrainingConfig:
     min_positive_labels: int = 1
     positive_class_weight: float = 1.0
     print_class_stats: bool = True
+    prediction_target: str = "improvement"
+    ranking_metric: str = "kendall"
+    common_evolution_control: dict | None = None
+
+    def __post_init__(self) -> None:
+        if self.prediction_target not in PREDICTION_TARGETS:
+            raise ValueError(f"Unknown prediction target: {self.prediction_target!r}")
+        if self.ranking_metric not in RANKING_METRICS:
+            raise ValueError(f"Unknown ranking metric: {self.ranking_metric!r}")
+
+
+def _build_targets(
+    record: dict[str, Any], surrogate_names: Sequence[str], config: DecisionTrainingConfig
+) -> np.ndarray:
+    if config.prediction_target == "ranking":
+        return np.asarray(
+            [
+                ranking_distance(record["true_ranks"], record["surrogate_ranks"][name], config.ranking_metric)
+                for name in surrogate_names
+            ],
+            dtype=np.float32,
+        )
+    return _build_multilabel_targets(
+        surrogate_scores=record["surrogate_scores"],
+        surrogate_names=surrogate_names,
+        comparable_margin=config.comparable_margin,
+        min_positive=config.min_positive_labels,
+    )
 
 
 TrainingSample = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]
@@ -146,12 +188,7 @@ def _record_to_training_sample(
         surrogate_names=list(surrogate_names),
     )
 
-    target_labels = _build_multilabel_targets(
-        surrogate_scores=record["surrogate_scores"],
-        surrogate_names=surrogate_names,
-        comparable_margin=training_config.comparable_margin,
-        min_positive=training_config.min_positive_labels,
-    )
+    target_labels = _build_targets(record, surrogate_names, training_config)
 
     return context_x, context_y, candidate_x, action_ids, target_labels
 
@@ -163,6 +200,8 @@ def _iter_valid_training_records(
     held_out_function_id: int,
     surrogate_names: Sequence[str],
     max_records: int | None = None,
+    prediction_target: str = "improvement",
+    common_evolution_control: dict | None = None,
 ) -> Iterator[dict[str, Any]]:
     yielded = 0
     skipped_invalid = 0
@@ -181,17 +220,21 @@ def _iter_valid_training_records(
                 if int(rec["function_id"]) == held_out_function_id:
                     continue
 
-                if not _is_valid_record(rec, surrogate_names):
+                if not _is_valid_record(rec, surrogate_names, prediction_target):
                     skipped_invalid += 1
                     continue
+                if prediction_target == "ranking" and common_evolution_control is not None:
+                    if rec.get("metadata", {}).get("common_evolution_control") != common_evolution_control:
+                        raise ValueError(
+                            f"Dataset evolution control does not match training configuration: {dataset_file}"
+                        )
 
                 yield rec
                 yielded += 1
 
                 if max_records is not None and yielded >= max_records:
                     print(
-                        f"[train_decision_model] streamed {yielded} valid records "
-                        f"(skipped_invalid={skipped_invalid})"
+                        f"[train_decision_model] streamed {yielded} valid records (skipped_invalid={skipped_invalid})"
                     )
                     return
 
@@ -233,7 +276,7 @@ class StreamingDecisionTrainingDataset(IterableDataset):
     - context_y
     - candidate_x
     - action_ids
-    - multilabel targets
+    - multilabel improvement targets or continuous ranking distances
     """
 
     def __init__(
@@ -262,6 +305,8 @@ class StreamingDecisionTrainingDataset(IterableDataset):
             held_out_function_id=self.held_out_function_id,
             surrogate_names=self.surrogate_names,
             max_records=self.training_config.max_records,
+            prediction_target=self.training_config.prediction_target,
+            common_evolution_control=self.training_config.common_evolution_control,
         )
         samples = (
             _record_to_training_sample(
@@ -339,39 +384,20 @@ def load_training_records(
     held_out_function_id: int,
     surrogate_names: Sequence[str],
     max_records: int | None = None,
+    prediction_target: str = "improvement",
+    common_evolution_control: dict | None = None,
 ) -> list[dict[str, Any]]:
-    records: list[dict[str, Any]] = []
-    skipped_invalid = 0
-
-    for dataset_file in find_dataset_files(experiment_root):
-        with dataset_file.open("r", encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-
-                rec = json.loads(line)
-
-                if int(rec["dimension"]) != target_dimension:
-                    continue
-                if int(rec["function_id"]) == held_out_function_id:
-                    continue
-
-                if not _is_valid_record(rec, surrogate_names):
-                    skipped_invalid += 1
-                    continue
-
-                records.append(rec)
-
-                if max_records is not None and len(records) >= max_records:
-                    print(
-                        f"[train_decision_model] loaded {len(records)} valid records "
-                        f"(skipped_invalid={skipped_invalid})"
-                    )
-                    return records
-
-    print(f"[train_decision_model] loaded {len(records)} valid records (skipped_invalid={skipped_invalid})")
-    return records
+    return list(
+        _iter_valid_training_records(
+            experiment_root=experiment_root,
+            target_dimension=target_dimension,
+            held_out_function_id=held_out_function_id,
+            surrogate_names=surrogate_names,
+            max_records=max_records,
+            prediction_target=prediction_target,
+            common_evolution_control=common_evolution_control,
+        )
+    )
 
 
 def infer_model_dims_from_records(
@@ -408,10 +434,12 @@ def build_checkpoint_path(
     dimension: int,
     held_out_function_id: int,
     dirname: str,
+    prediction_target: str = "improvement",
+    ranking_metric: str = "kendall",
 ) -> Path:
     model_dir = experiment_root / dirname
     model_dir.mkdir(parents=True, exist_ok=True)
-    return model_dir / f"decision_model_dim{dimension}_heldout_f{held_out_function_id}.pt"
+    return model_dir / checkpoint_filename(dimension, held_out_function_id, prediction_target, ranking_metric)
 
 
 def _print_target_statistics(
@@ -464,7 +492,14 @@ def _print_streaming_target_statistics(
         held_out_function_id=held_out_function_id,
         surrogate_names=surrogate_names,
         max_records=training_config.max_records,
+        prediction_target=training_config.prediction_target,
+        common_evolution_control=training_config.common_evolution_control,
     ):
+        if training_config.prediction_target == "ranking":
+            distances = _build_targets(rec, surrogate_names, training_config)
+            oracle_counts[surrogate_names[int(np.argmin(distances))]] += 1
+            total += 1
+            continue
         scores = rec["surrogate_scores"]
         labels = _build_multilabel_targets(
             surrogate_scores=scores,
@@ -486,6 +521,9 @@ def _print_streaming_target_statistics(
     for name in surrogate_names:
         print(f"  - {name}: {oracle_counts[name]}")
 
+    if training_config.prediction_target == "ranking":
+        print(f"[train_decision_model] regression target: {training_config.ranking_metric} distance (lower is better)")
+        return
     print("[train_decision_model] multi-label positive counts:")
     for name in surrogate_names:
         print(f"  - {name}: {positive_counts[name]}")
@@ -497,6 +535,8 @@ def _first_valid_training_record(
     target_dimension: int,
     held_out_function_id: int,
     surrogate_names: Sequence[str],
+    prediction_target: str = "improvement",
+    common_evolution_control: dict | None = None,
 ) -> dict[str, Any]:
     for record in _iter_valid_training_records(
         experiment_root=experiment_root,
@@ -504,6 +544,8 @@ def _first_valid_training_record(
         held_out_function_id=held_out_function_id,
         surrogate_names=surrogate_names,
         max_records=1,
+        prediction_target=prediction_target,
+        common_evolution_control=common_evolution_control,
     ):
         return record
 
@@ -527,6 +569,8 @@ def train_decision_model(
         target_dimension=target_dimension,
         held_out_function_id=held_out_function_id,
         surrogate_names=surrogate_names,
+        prediction_target=training_config.prediction_target,
+        common_evolution_control=training_config.common_evolution_control,
     )
 
     if training_config.print_class_stats:
@@ -574,7 +618,9 @@ def train_decision_model(
         dtype=torch.float32,
         device=device,
     )
-    criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+    criterion = (
+        nn.MSELoss() if training_config.prediction_target == "ranking" else nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+    )
 
     backbone.train()
     for epoch in range(training_config.epochs):
@@ -622,7 +668,8 @@ def train_decision_model(
                 candidate_mask=candidate_mask,
             )
 
-            loss = criterion(logits, targets)
+            outputs = torch.sigmoid(logits) if training_config.prediction_target == "ranking" else logits
+            loss = criterion(outputs, targets)
 
             optimizer.zero_grad()
             loss.backward()
@@ -651,6 +698,8 @@ def train_decision_model(
         dimension=target_dimension,
         held_out_function_id=held_out_function_id,
         dirname=training_config.checkpoint_dirname,
+        prediction_target=training_config.prediction_target,
+        ranking_metric=training_config.ranking_metric,
     )
 
     torch.save(
@@ -661,12 +710,26 @@ def train_decision_model(
             "surrogate_names": list(surrogate_names),
             "dimension": target_dimension,
             "held_out_function_id": held_out_function_id,
-            "training_mode": "multilabel_bce",
+            "prediction_target": training_config.prediction_target,
+            "ranking_metric": training_config.ranking_metric
+            if training_config.prediction_target == "ranking"
+            else None,
+            "common_evolution_control": training_config.common_evolution_control,
+            "training_mode": "ranking_mse" if training_config.prediction_target == "ranking" else "multilabel_bce",
             "target_construction": {
+                "ranking_metric": training_config.ranking_metric,
+                "ranking_encoding": "one_based_average_rank_per_candidate",
+                "output_transform": "sigmoid",
+                "loss": "mse",
+            }
+            if training_config.prediction_target == "ranking"
+            else {
                 "comparable_margin": training_config.comparable_margin,
                 "min_positive_labels": training_config.min_positive_labels,
             },
             "pfn_config": {
+                "prediction_target": training_config.prediction_target,
+                "ranking_metric": training_config.ranking_metric,
                 "device": pfn_config.device,
                 "dtype": pfn_config.dtype,
                 "max_history": pfn_config.max_history,
