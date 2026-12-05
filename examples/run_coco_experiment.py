@@ -17,6 +17,10 @@ from pfn_cmaes.config import (
     RunConfig,
     SurrogateSpec,
 )
+from pfn_cmaes.decision.baseline_models import (
+    RoundRobinDecisionModel,
+    UniformRandomDecisionModel,
+)
 from pfn_cmaes.decision.pfn_model import (
     PFNDecisionConfig,
     PFNDecisionModel,
@@ -118,7 +122,30 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Bypass PFN and always choose this surrogate bundle in decision mode.",
     )
+    parser.add_argument(
+        "--selection_policy",
+        choices=("pfn", "uniform_random", "round_robin"),
+        default="pfn",
+        help="Decision policy used when --fixed_surrogate is not set.",
+    )
+    parser.add_argument(
+        "--selector_seed",
+        type=int,
+        default=0,
+        help="RNG seed for uniform_random; independent of --seed used by CMA-ES.",
+    )
+    parser.add_argument(
+        "--round_robin_offset",
+        type=int,
+        default=0,
+        help="Starting offset for the deterministic round-robin policy.",
+    )
     parser.add_argument("--output_dir", type=Path, default=Path("results"))
+    parser.add_argument(
+        "--skip_coco_postprocessing",
+        action="store_true",
+        help="Keep raw COCO data but skip per-job HTML report generation.",
+    )
 
     parser.add_argument("--train_epochs", type=int, default=25)
     parser.add_argument("--train_batch_size", type=int, default=32)
@@ -532,6 +559,9 @@ def build_or_load_decision_model(
     surrogate_names: Sequence[str],
     feature_extractor: LandscapeFeatureExtractor | None = None,
 ) -> DecisionModel:
+    if args.fixed_surrogate is not None and args.selection_policy != "pfn":
+        raise ValueError("--fixed_surrogate cannot be combined with a non-PFN --selection_policy.")
+
     if args.generate_dataset:
         # Dataset generation never queries the selector.
         return UniformDecisionModel()
@@ -543,6 +573,14 @@ def build_or_load_decision_model(
             )
         print(f"[decision_model] using fixed surrogate: {args.fixed_surrogate}")
         return FixedSurrogateDecisionModel(args.fixed_surrogate)
+
+    if args.selection_policy == "uniform_random":
+        print(f"[decision_model] using uniform random selector with seed={args.selector_seed}")
+        return UniformRandomDecisionModel(selector_seed=args.selector_seed)
+
+    if args.selection_policy == "round_robin":
+        print(f"[decision_model] using round robin selector with offset={args.round_robin_offset}")
+        return RoundRobinDecisionModel(start_offset=args.round_robin_offset)
 
     if args.model_type == "tabpfn_v3":
         from pfn_cmaes.decision.tabpfn_model import LandscapeContextBank, TabPFNV3DecisionModel
@@ -649,6 +687,11 @@ def build_experiment_config(args: argparse.Namespace) -> ExperimentConfig:
     )
 
     x0 = np.zeros(args.dimension, dtype=float)
+    selection_description = (
+        f"fixed-{args.fixed_surrogate}"
+        if args.fixed_surrogate is not None
+        else f"policy-{args.selection_policy}_selectorseed-{args.selector_seed}"
+    )
 
     return ExperimentConfig(
         run=run_cfg,
@@ -663,7 +706,13 @@ def build_experiment_config(args: argparse.Namespace) -> ExperimentConfig:
         surrogate_specs=surrogate_specs,
         decision_model=decision_model,
         dataset=DatasetConfig(generate_dataset=args.generate_dataset, prediction_target=args.prediction_target),
-        logging=LoggingConfig(output_dir=args.output_dir, enable_coco_postprocessing=not args.no_coco_postprocessing),
+        logging=LoggingConfig(
+            output_dir=args.output_dir,
+            enable_coco_postprocessing=not (args.skip_coco_postprocessing or args.no_coco_postprocessing),
+            coco_algorithm_info=(
+                f"{selection_description}_f-{args.function_id}_d-{args.dimension}_optseed-{args.seed}"
+            ),
+        ),
         feature_extractor=extractor,
     )
 
