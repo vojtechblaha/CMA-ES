@@ -210,6 +210,7 @@ def write_selection_frequencies(
 
 
 def plot_overall(summary_rows: list[dict], out: Path) -> None:
+    plt.switch_backend("Agg")
     by_method = {row["method"]: row for row in summary_rows if row["scope"] == "all"}
     styles = {
         "PFN": ("#D55E00", "o", "-"),
@@ -254,13 +255,17 @@ def plot_overall(summary_rows: list[dict], out: Path) -> None:
 
 def write_markdown_report(summary_rows: list[dict], uniform_seed_count: int, out: Path) -> None:
     overall = {row["method"]: row for row in summary_rows if row["scope"] == "all"}
+    if uniform_seed_count:
+        experiment_note = (
+            f"Uniform-random results are means over {uniform_seed_count} independent selector seeds. "
+            "The 95% t intervals quantify selector-seed variability; CMA-ES uses the matched optimizer seed 42."
+        )
+    else:
+        experiment_note = "Uniform-random evaluation is pending; this report contains the deterministic baselines."
     lines = [
         "# Dynamic baseline comparison",
         "",
-        (
-            f"Uniform-random results are means over {uniform_seed_count} independent selector seeds. "
-            "The 95% t intervals quantify selector-seed variability; CMA-ES uses the matched optimizer seed 42."
-        ),
+        experiment_note,
         "",
         "| Method | 50 | 100 | 200 | 500 | 1000 | Budget mean |",
         "|---|---:|---:|---:|---:|---:|---:|",
@@ -334,6 +339,13 @@ def main() -> int:
         "LQ quadratic top-30": lq,
         "Round robin": round_robin,
     }
+    per_function_rows: list[dict] = []
+    for method, per_function in point_methods.items():
+        for function_id, values in per_function.items():
+            row = {"method": method, "function": function_id}
+            row.update({f"evals_{budget}": values[budget] for budget in BUDGETS})
+            row["mean_budgets"] = float(np.mean(list(values.values())))
+            per_function_rows.append(row)
 
     for scope, functions in FUNCTION_GROUPS.items():
         for method, per_function in point_methods.items():
@@ -357,44 +369,68 @@ def main() -> int:
             seed_row["mean_budgets"] = float(np.mean(list(values.values())))
             per_seed_rows.append(seed_row)
 
-        random_row = {
-            "scope": scope,
-            "method": "Uniform random",
-            "n_selector_seeds": len(seed_scope_values),
-        }
-        for budget in BUDGETS:
-            mean, low, high = mean_ci95([values[budget] for values in seed_scope_values.values()])
-            random_row[f"evals_{budget}"] = mean
-            random_row[f"ci95_low_{budget}"] = low
-            random_row[f"ci95_high_{budget}"] = high
-        random_row["mean_budgets"] = float(np.mean([random_row[f"evals_{budget}"] for budget in BUDGETS]))
-        mean, low, high = mean_ci95([row["mean_budgets"] for row in per_seed_rows if row["scope"] == scope])
-        random_row["mean_budgets"] = mean
-        random_row["ci95_low_mean_budgets"] = low
-        random_row["ci95_high_mean_budgets"] = high
-        summary_rows.append(random_row)
+        if seed_scope_values:
+            random_row = {
+                "scope": scope,
+                "method": "Uniform random",
+                "n_selector_seeds": len(seed_scope_values),
+            }
+            for budget in BUDGETS:
+                mean, low, high = mean_ci95([values[budget] for values in seed_scope_values.values()])
+                random_row[f"evals_{budget}"] = mean
+                random_row[f"ci95_low_{budget}"] = low
+                random_row[f"ci95_high_{budget}"] = high
+            random_row["mean_budgets"] = float(np.mean([random_row[f"evals_{budget}"] for budget in BUDGETS]))
+            mean, low, high = mean_ci95([row["mean_budgets"] for row in per_seed_rows if row["scope"] == scope])
+            random_row["mean_budgets"] = mean
+            random_row["ci95_low_mean_budgets"] = low
+            random_row["ci95_high_mean_budgets"] = high
+            summary_rows.append(random_row)
 
     write_csv(args.out / "summary_target_hit_ratios.csv", summary_rows)
+    write_csv(args.out / "per_function_target_hit_ratios.csv", per_function_rows)
     write_csv(args.out / "uniform_random_by_seed.csv", per_seed_rows)
 
-    comparisons: list[dict] = []
+    round_robin_comparisons: list[dict] = []
     for scope in FUNCTION_GROUPS:
         pfn_row = next(row for row in summary_rows if row["scope"] == scope and row["method"] == "PFN")
-        random_row = next(row for row in summary_rows if row["scope"] == scope and row["method"] == "Uniform random")
+        lq_row = next(row for row in summary_rows if row["scope"] == scope and row["method"] == "LQ quadratic top-30")
+        round_robin_row = next(row for row in summary_rows if row["scope"] == scope and row["method"] == "Round robin")
         for metric in [f"evals_{budget}" for budget in BUDGETS] + ["mean_budgets"]:
-            ci_suffix = metric.removeprefix("evals_")
-            comparisons.append(
+            round_robin_comparisons.append(
                 {
                     "scope": scope,
                     "metric": metric,
                     "pfn": pfn_row[metric],
-                    "uniform_random_mean": random_row[metric],
-                    "pfn_minus_uniform_mean": pfn_row[metric] - random_row[metric],
-                    "difference_ci95_low": pfn_row[metric] - random_row[f"ci95_high_{ci_suffix}"],
-                    "difference_ci95_high": pfn_row[metric] - random_row[f"ci95_low_{ci_suffix}"],
+                    "round_robin": round_robin_row[metric],
+                    "pfn_minus_round_robin": pfn_row[metric] - round_robin_row[metric],
+                    "lq_quadratic_top30": lq_row[metric],
+                    "lq_minus_round_robin": lq_row[metric] - round_robin_row[metric],
                 }
             )
-    write_csv(args.out / "pfn_minus_uniform_random.csv", comparisons)
+    write_csv(args.out / "pfn_lq_vs_round_robin.csv", round_robin_comparisons)
+
+    if uniform_by_seed:
+        comparisons: list[dict] = []
+        for scope in FUNCTION_GROUPS:
+            pfn_row = next(row for row in summary_rows if row["scope"] == scope and row["method"] == "PFN")
+            random_row = next(
+                row for row in summary_rows if row["scope"] == scope and row["method"] == "Uniform random"
+            )
+            for metric in [f"evals_{budget}" for budget in BUDGETS] + ["mean_budgets"]:
+                ci_suffix = metric.removeprefix("evals_")
+                comparisons.append(
+                    {
+                        "scope": scope,
+                        "metric": metric,
+                        "pfn": pfn_row[metric],
+                        "uniform_random_mean": random_row[metric],
+                        "pfn_minus_uniform_mean": pfn_row[metric] - random_row[metric],
+                        "difference_ci95_low": pfn_row[metric] - random_row[f"ci95_high_{ci_suffix}"],
+                        "difference_ci95_high": pfn_row[metric] - random_row[f"ci95_low_{ci_suffix}"],
+                    }
+                )
+        write_csv(args.out / "pfn_minus_uniform_random.csv", comparisons)
     write_selection_frequencies(args.out, uniform_directories, round_robin_root)
     plot_overall(summary_rows, args.out)
     write_markdown_report(summary_rows, len(uniform_directories), args.out)

@@ -42,7 +42,7 @@ cp -r "$PROJECT_HOME/results/$TRAIN_EXPERIMENT"/f${PBS_ARRAY_INDEX}_i*_d5_s42 "r
 singularity exec "$SIF" python -m venv --system-site-packages venv_oracle_eval
 singularity exec "$SIF" venv_oracle_eval/bin/pip install --no-cache-dir --no-deps -e .
 
-singularity exec "$SIF" venv_oracle_eval/bin/python scripts/evaluate_pfn_oracle_agreement.py \
+singularity exec "$SIF" venv_oracle_eval/bin/python scripts/local/oracle/evaluate_pfn_oracle_agreement.py \
   --experiment-root "results/$TRAIN_EXPERIMENT" \
   --models-dir "results/$TRAIN_EXPERIMENT/models" \
   --out-dir "results/$TRAIN_EXPERIMENT/$OUT_NAME" \
