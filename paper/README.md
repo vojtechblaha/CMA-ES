@@ -6,6 +6,7 @@ This folder contains the working manuscript structure and the experiment specifi
 
 - [Paper outline](outline.md): abstract, six main sections, results subsections, planned figures/tables, and placeholders for findings and references.
 - [Experiment plan](experiments.md): research questions, common protocol, method matrix, E00–E12 experiment checklist, execution order, comparisons, measurements, dependencies, and paper placement.
+- [E00 status](e00_status.md): verified custom-PFN pilot evidence, the training-seed fix, measured costs, and remaining gates.
 
 The primary study covers the correctness pilot and E01–E07. Its proposed evaluation matrix contains 11,160 online runs. E08–E12 separately cover warm-up compatibility, optimizer seeds, context size, attention-head training, and a dimension extension.
 

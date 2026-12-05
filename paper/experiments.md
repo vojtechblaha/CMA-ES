@@ -96,6 +96,10 @@ All entries start as planned. E00 is a launch gate; E01–E07 form the primary s
 
 **Placement:** Section 4 implementation details and supplement. **Done when:** pilot checks pass for every path and the primary protocol is frozen.
 
+**Implementation entry point:** [E00 launcher](../scripts/local/run_e00_pilot.py), with [usage and report semantics](../scripts/README.md#e00-pilot). The launcher first exercises the existing custom-PFN path; real feature paths are opt-in. Reports distinguish passed pilot paths from pending full-study gates. Shared policy warm-up and matched improvement controls stay on their planned implementation branches.
+
+**Progress:** the [E00 status report](e00_status.md) records the verified custom-PFN run and remaining gates. E00 is partial; the primary study is not yet cleared to launch.
+
 ## E01 Portfolio opportunity
 
 **Question:** does the identity of the best-ranking surrogate vary enough to make selection useful?
