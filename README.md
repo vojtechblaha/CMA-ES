@@ -192,6 +192,31 @@ changes. The existing uncertainty-control fallback for models without uncertaint
 Use the same control and kwargs at generation, training and testing; metadata checks reject
 incompatible datasets/checkpoints. Use separate experiment names for different controls.
 
+### Shared online initialization
+
+For the new study, add `--warmup_true_evals 100 --pop_size 10` to every online
+evaluation command, including fixed, random, round-robin, and learned selectors.
+The first ten populations use pure CMA-ES: every candidate is truly evaluated,
+with no selector queries or surrogate predictions. These 100 evaluations count
+inside `--max_true_evals`. With `top_fraction` at 0.5, subsequent populations use
+five true evaluations. Warm-up logs have `surrogate_name: null`, empty decision
+scores, and `decision_metadata.warmup: true`; summaries record requested, required,
+and actual warm-up counts. Model/checkpoint loading still happens at startup.
+
+The argument must be non-negative and a multiple of the population size. When
+enabled, a run stops before an update that cannot fit its remaining true budget;
+it never shrinks the population or changes the control fraction to use a remainder.
+For controls other than `EvaluateTopFraction`, the guard conservatively reserves
+a full population and can leave more budget unused. Feature-based selectors also
+require at least 100 preceding true observations. Round robin and random policies
+keep their existing absolute-generation indexing; the first post-warm-up decision
+has generation index ten in this protocol.
+
+The default is zero, preserving the previous custom-PFN initialization and the
+feature path's automatic warm-up. Dataset collection remains an all-true trajectory
+and ignores this online initialization setting. Use separate output experiment
+names for warm-up and legacy runs because JSONL logs append.
+
 ### Reproducible small runs
 
 Run from the repository root using a Python environment with this package installed. These

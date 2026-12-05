@@ -57,6 +57,11 @@ class RunConfig:
     max_generations: int
     max_true_evals: int
     target_f: Optional[float] = None
+    warmup_true_evals: int = 0
+
+    def __post_init__(self) -> None:
+        if self.warmup_true_evals < 0:
+            raise ValueError("warmup_true_evals must be non-negative.")
 
 
 @dataclass(slots=True)

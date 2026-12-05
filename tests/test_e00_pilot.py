@@ -14,6 +14,7 @@ from scripts.local.e00_validation import (
     validate_dataset,
     validate_evaluation,
     validate_training_log,
+    validate_warmup_prefix,
 )
 from scripts.local.run_e00_pilot import Pilot, foundation_blockers
 
@@ -119,27 +120,33 @@ def test_nonfinite_training_loss_is_rejected(tmp_path, loss):
         validate_training_log(path)
 
 
-def evaluation_files(root, bad_choice=False, bad_summary=False):
+def evaluation_files(root, bad_choice=False, bad_summary=False, warmup=0):
     predictions = dict(zip(PORTFOLIO, [0.1, 0.2, 0.3, 0.4, 0.5], strict=True))
     logs = [
         {
             "generation_index": generation,
             "mode": "decision",
-            "num_true_evals": 5,
-            "surrogate_name": PORTFOLIO[1] if bad_choice else PORTFOLIO[0],
+            "num_true_evals": 10 if generation < warmup // 10 else 5,
+            "num_surrogate_evals": 0 if generation < warmup // 10 else 5,
+            "surrogate_name": None if generation < warmup // 10 else PORTFOLIO[1] if bad_choice else PORTFOLIO[0],
+            "decision_goodness": {},
+            "incumbent_y_after": float(40 - generation),
             "metadata": {
                 "prediction_target": "ranking",
                 "common_evolution_control": CONTROL,
-                "decision_metadata": {"ranking_metric": "kendall", "predicted_distances": predictions},
+                "decision_metadata": {"warmup": True}
+                if generation < warmup // 10
+                else {"ranking_metric": "kendall", "predicted_distances": predictions},
+                "optimizer_state_after": {"mean": [float(generation)]},
             },
         }
-        for generation in range(40)
+        for generation in range(40 - warmup // 10)
     ]
     summary = {
         "function_id": 1,
         "instance_id": 1,
         "dimension": 5,
-        "generations": 40,
+        "generations": len(logs),
         "true_evaluations": 201 if bad_summary else 200,
         "best_y": 1.0,
         "logs": logs,
@@ -157,6 +164,41 @@ def test_evaluation_checks_exact_selection_and_budget(tmp_path):
     evaluation_files(tmp_path, bad_summary=True)
     with pytest.raises(ValueError, match="budget"):
         validate_evaluation(tmp_path, 1, "kendall")
+
+
+def test_shared_warmup_audit_and_corrupted_prefix(tmp_path):
+    evaluation = tmp_path / "evaluation"
+    collection = tmp_path / "collection"
+    evaluation_files(evaluation, warmup=100)
+    audit = validate_evaluation(evaluation, 1, "kendall", warmup_true_evals=100)
+    assert audit["warmup_true_evaluations"] == 100
+    assert audit["selector_decisions"] == 20 and audit["generations"] == 30
+    logs = [json.loads(line) for line in (evaluation / "generation_logs.jsonl").read_text().splitlines()]
+    reference = json.loads(json.dumps(logs[:10]))
+    write_rows(collection / "generation_logs.jsonl", reference)
+    assert validate_warmup_prefix(evaluation, collection, 100)["true_evaluations_compared"] == 100
+    reference[7]["metadata"]["optimizer_state_after"]["mean"][0] += 1
+    write_rows(collection / "generation_logs.jsonl", reference)
+    with pytest.raises(ValueError, match="prefix mismatch"):
+        validate_warmup_prefix(evaluation, collection, 100)
+
+
+@pytest.mark.parametrize("corruption", ["attribution", "prediction", "early_selection"])
+def test_warmup_cannot_be_misreported_as_selection(tmp_path, corruption):
+    evaluation_files(tmp_path, warmup=100)
+    logs = [json.loads(line) for line in (tmp_path / "generation_logs.jsonl").read_text().splitlines()]
+    if corruption == "attribution":
+        logs[0]["surrogate_name"] = PORTFOLIO[0]
+    elif corruption == "prediction":
+        logs[0]["num_surrogate_evals"] = 5
+    else:
+        logs[0]["metadata"]["decision_metadata"] = {}
+    summary = json.loads((tmp_path / "run_summary.jsonl").read_text())
+    summary["logs"] = logs
+    write_rows(tmp_path / "generation_logs.jsonl", logs)
+    write_rows(tmp_path / "run_summary.jsonl", [summary])
+    with pytest.raises(ValueError, match="Warm-up|warm-up"):
+        validate_evaluation(tmp_path, 1, "kendall", warmup_true_evals=100)
 
 
 def test_pilot_refuses_existing_outputs(tmp_path):
@@ -202,6 +244,7 @@ def test_memory_is_measured_in_executing_interpreter(tmp_path):
 def test_requested_foundation_blockers_cannot_report_success(tmp_path, monkeypatch):
     pilot = Pilot(tmp_path / "pilot", "cpu", 60, tmp_path, True)
     monkeypatch.setattr(pilot, "command", lambda *args: None)
+    monkeypatch.setattr(pilot, "warmup_references", lambda: None)
     monkeypatch.setattr(pilot, "family", lambda *args: None)
     pilot.report["foundation"]["preflight_blockers"] = ["missing test prerequisite"]
     assert pilot.run() == 2

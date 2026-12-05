@@ -1,8 +1,33 @@
 # E00 pilot status
 
-**Custom-PFN plumbing is validated; E00 remains partial.** Real foundation paths and the additional protocol controls have not passed their launch gates.
+**Custom-PFN plumbing and shared initialization are validated; E00 remains partial.** Real foundation paths and the additional protocol controls have not passed their launch gates.
 
-## Verified CPU run
+## Shared initialization: current verified CPU run
+
+```bash
+python scripts/local/run_e00_pilot.py --output-dir results/e00/shared_warmup_verified --include-foundation
+```
+
+The local report is `results/e00/shared_warmup_verified/report.json`. Every recorded source hash matches the verified implementation. The shared-warm-up gate passed; requested foundation paths remain blocked by preflight, so the overall report is still partial.
+
+| Check | Observed result |
+|---|---|
+| Shared initialization | Two independent pure-CMA-ES references, f1/f8, D=5, instance 1, seed 42, population 10; 100 true evaluations each |
+| Six custom-PFN evaluations | Two functions × three ranking metrics; 30 generations and exactly 200 true evaluations per run |
+| Prefix audits | All ten initialization updates match the corresponding reference's optimizer state and incumbent in all six runs |
+| Selection checks | 20 decisions per run, 120 total; exact minimum predicted loss selected and five true evaluations consumed per decision |
+| Runtime policy contracts | Exact first 100 objective inputs match an independent ask/tell reference for PFN, all five fixed choices, uniform random, round robin, and all-true control; no selector queries or surrogate predictions during initialization |
+| Feature contracts | A test extractor receives the preceding chronological 100 points; both the feature and configured warm-up requirements must be satisfied; actual foundation extractors remain untested |
+| Budget boundaries | Caps 55, 100, 103, and 105 stop at 50, 100, 100, and 105; odd populations use rounded-up top fractions; invalid warm-up sizes fail before evaluation |
+| Compatibility | Zero remains the CLI default; legacy CLI smoke tests and feature chronology pass; collection labels and trajectory are unchanged by the new setting |
+| Repeatability | Same-seed CPU weights remain bitwise equal, with repeated training loss 0.056285 |
+| Automated checks | 56 runtime contracts, 23 E00 guard tests, and the existing ranking/legacy-improvement CLI integration test passed; lint and formatting passed |
+
+This small attempt took 205.26 seconds including startup and contracts. Its maximum executing-worker RSS outside contract tests was 390.3 MiB, and total output was 96.26 MiB. The two reference runs add 200 true evaluations outside the six evaluation budgets. The measurement limits described below still apply; these timings do not estimate the full study.
+
+The first warm-up attempt, retained as `results/e00/shared_warmup_cpu_pilot`, failed its prefix check against the collection trajectory. Investigation showed that the SVM surrogate's prediction call consumes NumPy's global RNG, which pycma also uses. Collection fits all surrogates, while initialization deliberately makes no predictions, so collection is not an independent pure-CMA-ES reference. The launcher now produces separate reference runs and checks against them. The existing collection protocol and older evidence are preserved.
+
+## Earlier CPU run without additional custom-PFN warm-up
 
 Run on 5 December 2026 with Python 3.10.11 and PyTorch 2.11.0 on CPU:
 
@@ -48,8 +73,7 @@ A regression test failed before the fix and passed afterward: equal training see
 ## Remaining E00 gates
 
 - Prepare the external `landscape_analysis` source tree and documented Python 3.11 foundation runtime. Current preflight reports sixteen missing-package/version/source mismatches, including absent pflacco and TabPFN 8.0.3 versus the tested 9.2.0. Actual V3 weights and all three extractors remain unexercised.
-- Implement the common 100-true-evaluation warm-up for every compared policy. The custom pilot currently has no additional warm-up; feature-based code has its own 100-point warm-up.
 - Implement and verify the matched five-surrogate improvement controls and I_MSE on identical states.
 - Exercise full-study context coverage and the representative f1/f8/f12/f15/f21 resource sample before freezing the study protocol or estimating the full matrix.
 
-The next implementation task is `furdav/shared-warmup`. Foundation-specific preparation belongs on `furdav/tabpfn-pilot`; matched target controls belong on `furdav/matched-improvement-controls`. See the [experiment plan](experiments.md#e00-correctness-and-cost-pilot) for the complete gate definition.
+The next implementation task is `furdav/matched-improvement-controls`: compare ranking and improvement predictions on identical states with the same five surrogates and control, so a later result can be attributed to the target. Foundation-specific preparation belongs on `furdav/tabpfn-pilot`. See the [experiment plan](experiments.md#e00-correctness-and-cost-pilot) for the complete gate definition.

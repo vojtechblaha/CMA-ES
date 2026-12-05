@@ -68,6 +68,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--max_true_evals", type=int, default=500)
     parser.add_argument("--sigma0", type=float, default=2.0)
     parser.add_argument("--pop_size", type=int, default=10)
+    parser.add_argument(
+        "--warmup_true_evals",
+        type=int,
+        default=0,
+        help="Budgeted all-true initialization; a multiple of pop_size. Zero preserves legacy behavior.",
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--generate_dataset", action="store_true")
     mode.add_argument("--train_decision_model", action="store_true")
@@ -158,6 +164,10 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--device", type=str, default="cpu")
 
     args = parser.parse_args(argv)
+    if args.warmup_true_evals < 0 or (
+        args.warmup_true_evals and (args.pop_size <= 0 or args.warmup_true_evals % args.pop_size)
+    ):
+        parser.error("--warmup_true_evals must be non-negative and a multiple of --pop_size")
     if args.model_type == "tabpfn_v3" and args.prediction_target != "ranking":
         parser.error("--model_type tabpfn_v3 requires --prediction_target ranking")
     if args.context_size < 1 or args.tabpfn_estimators < 1:
@@ -684,6 +694,7 @@ def build_experiment_config(args: argparse.Namespace) -> ExperimentConfig:
         max_generations=args.max_generations,
         max_true_evals=args.max_true_evals,
         target_f=None,
+        warmup_true_evals=args.warmup_true_evals,
     )
 
     x0 = np.zeros(args.dimension, dtype=float)
