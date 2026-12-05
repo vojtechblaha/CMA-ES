@@ -10,7 +10,6 @@ Run commands from the repository root with the project environment activated. Da
 | `remote/pbs/jobs/` | Dataset generation, training, and evaluation job arrays |
 | `remote/pbs/jobs/eval_fixed_models/` | Original seven fixed-policy baselines |
 | `windows/` | Existing batch launchers for COCO graphs, tables, and TabPFN surrogate experiments |
-| `legacy/` | Earlier plotting sweep and image-grid helpers |
 
 The main three-stage Windows pipeline remains at `pipelines.bat` in the repository root. The root modules `coco_eval_graph.py` and `coco_eval_table.py` remain in place because analysis scripts import or invoke them.
 
@@ -51,18 +50,15 @@ python scripts/local/plot_pfn_v1_matched_paper_figures.py
 python scripts/local/plot_pfn_v1_matched_function_heatmap.py
 ```
 
-## Windows and legacy helpers
+## Windows launchers
 
 ```powershell
 .\scripts\windows\pipeline-generate_graphs.bat
 .\scripts\windows\pipeline-generate_tables.bat
 .\scripts\windows\pipeline-tabpfn_cma_es.bat
-python scripts/legacy/graph_generator.py
-python scripts/legacy/graph_summarizer.py --help
-python scripts/legacy/table_summarizer.py --help
 ```
 
-The three batch files retain their existing experiment lists and budgets. The legacy helpers expect `exdata-meta/` or `coco_plots/` and are separate from the matched evaluation.
+The three batch files retain their existing experiment lists and budgets.
 
 ## Local artifacts
 

@@ -71,7 +71,7 @@ There are three pipeline stages:
 
 ## Package structure
 
-- `scripts/` — [analysis tools, PBS jobs, Windows launchers, and legacy plotting helpers](scripts/README.md)
+- `scripts/` — [analysis tools, PBS jobs, and Windows launchers](scripts/README.md)
 - `results/`, `eval_results/`, and `outputs/` — local generated data and research artifacts, excluded from Git
 - `config.py` — experiment configuration dataclasses
 - `interfaces.py` — abstract interfaces for surrogates, evolution control, decision model, optimizer backend
