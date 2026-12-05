@@ -51,7 +51,7 @@ Api key here: https://ux.priorlabs.ai/account/licenses
 
 ## Main ideas
 
-There are two modes:
+There are three pipeline stages:
 
 1. **Dataset generation mode** (`generate_dataset=True`)
    - all surrogate bundles are run in parallel on the same CMA-ES generation,
@@ -113,41 +113,313 @@ uv pip install torch torchvision torchaudio --index-url https://download.pytorch
 ```
 
 
-## Example
+## Prediction targets and the three pipelines
 
-```bash
-python examples/run_coco_experiment.py \
-  --experiment_name demo \
-  --function_id 1 \
-  --dimension 5 \
-  --instances_start 1 \
-  --instances_end 3 \
-  --max_generations 20 \
-  --max_true_evals 200 \
-  --pop_size 10 \
-  --generate_dataset
+The paper's experiment is implemented by `examples/run_coco_experiment.py` and the shared
+`src/pfn_cmaes/` package. `--prediction_target improvement` (the default) preserves the seven
+original surrogate/control bundles, their lookahead utilities, multilabel BCE training, and
+maximum-score selection. Existing datasets and checkpoints without target metadata remain
+compatible with this mode. The separate TabPFN-surrogate examples remain independent experiments. The optional
+foundation selector below reuses the feature extractors from `landscape_analysis/`.
+
+`--prediction_target ranking` changes the supervised target to current-population ranking loss:
+
+1. **Generate:** fit all surrogates using only the history preceding the current generation;
+   predict the same candidate population; evaluate every candidate once with the real objective.
+   Save `true_ranks` and `surrogate_ranks[name]`, aligned with rows of `candidate_x`.
+   Also save `true_y` and `surrogate_predictions[name]` for inspection. Ranks are one-based,
+   ascending (minimization), with average ranks for ties: `[9, 2, 2] -> [3, 1.5, 1.5]`.
+   These are per-candidate ranks, not sorted candidate-index permutations. The real CMA-ES
+   trajectory still advances exclusively on true evaluations. No evolution control or
+   counterfactual lookahead is needed to label raw surrogate predictions.
+2. **Train:** choose `--ranking_metric`; compute distances from the saved ranks while streaming
+   JSONL. Reuse the same PFN backbone, featurizer, history cap, optimizer, and LOFO split.
+   Train all action outputs by MSE on sigmoid-transformed predictions in `[0, 1]`.
+   Ranking labels and current true values are never PFN inputs. As before, the initial record
+   with no evaluated history is saved but excluded from training.
+3. **Test:** predict one distance per surrogate and choose the minimum (exact ties use portfolio
+   order). Apply the common evolution control to that surrogate, then use the existing merge,
+   CMA-ES update, history, budget and stopping logic. No oracle rankings are evaluated at test
+   time. Logs include `metadata.decision_metadata.predicted_distances`; `decision_goodness`
+   is the negative distance, keeping the existing higher-is-better logging convention.
+
+The ranking portfolio has five actions: `lq_linear`, `lq_quadratic`, `gp_matern`, `rf`, and
+`svm_rank`. Model implementations and their hyperparameters are unchanged. The two original
+GP actions collapse into one when their controls are identical; `real_only` is not a predictive
+surrogate and is excluded. This action-space change is deliberate. Use the original mode for
+comparison with the seven-policy results in the paper.
+
+### Ranking metrics
+
+These are three established, complementary ranking criteria, not a claim that any one is
+universally state of the art. All implemented losses are in `[0, 1]`, and smaller is better.
+The metric is selected at **training** time, so one collected dataset supports all three.
+
+| `--ranking_metric` | Definition and interpretation |
+| --- | --- |
+| `kendall` (default) | `(1 - tau_b) / 2`, Kendall's tie-corrected pairwise correlation. Equal importance for all pairs. |
+| `weighted_kendall` | `(1 - tau_w) / 2`, additive hyperbolic weighted Kendall correlation. Item weight is `1 / (1 + q_i)`, where `q_i` is zero-based minimum true rank. Pair weight is the sum of item weights. Thus mistakes near the true optimum matter more; tied truth items have equal weights. |
+| `ndcg` | `1 - NDCG` over the whole population, with linear relevance `n - true_rank`, discount `1 / log2(position + 1)` for one-based positions, and expected DCG over tied surrogate scores. Emphasizes placing good points first. |
+
+A singleton or constant true population has loss zero because there is no true ordering to
+recover. For Kendall metrics, a constant surrogate against nonconstant truth has loss `0.5`
+(no ordering information). NDCG uses its expected tied-order loss instead. Invalid/nonfinite
+ranks are rejected, not silently replaced. The NDCG loss of a reversed ordering need not be one.
+
+Definitions: [SciPy Kendall tau-b](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kendalltau.html),
+[Vigna: A Weighted Correlation Index for Rankings with Ties](https://arxiv.org/abs/1404.3325),
+[Wang et al.: A Theoretical Analysis of NDCG Type Ranking Measures](https://proceedings.mlr.press/v30/Wang13.html).
+
+### Common evolution control
+
+In ranking mode, `--evolution_control` selects one control shared by all five models:
+
+| Value | Default parameters (as in the original portfolio) |
+| --- | --- |
+| `top_fraction` (default) | `fraction=0.5` |
+| `uncertainty` | `top_fraction=0.3`, `uncertainty_fraction=0.2` |
+| `lifelength` | `initial_lifelength=1`, `min_lifelength=1`, `max_lifelength=5`, `top_fraction=0.5`, agreement thresholds `0.7/0.3` |
+| `dts` | `refresh_interval=5`, `partial_fraction=0.3`, exploit multipliers `1.2/0.8`, `agreement_threshold=0.65` |
+| `all` | Evaluate every candidate truly |
+
+Override constructor arguments with the JSON object `--evolution_control_kwargs` (for example,
+`{"fraction": 0.3}` for `top_fraction`; quote JSON according to your shell). All surrogates share
+one control instance, so adaptive state follows generations even when the selected surrogate
+changes. The existing uncertainty-control fallback for models without uncertainty is preserved.
+Use the same control and kwargs at generation, training and testing; metadata checks reject
+incompatible datasets/checkpoints. Use separate experiment names for different controls.
+
+### Reproducible small runs
+
+Run from the repository root using a Python environment with this package installed. These
+commands are deliberately small CPU smoke tests, not scientifically meaningful training runs.
+They use dimension 2, one instance, population 6, four generations, and one training step.
+Function 1 supplies training data; function 2 is held out and used for testing. In full LOFO
+experiments, generate all 24 functions before training the 24 held-out models.
+
+**Ranking: generate, train, test.** The first three commands exercise Kendall; the next four
+reuse the same dataset for the other metrics. `--no_coco_postprocessing` skips HTML reports
+only; COCO evaluation logging remains enabled. Omit it for the original report workflow.
+
+<!-- pipeline-smoke-commands:start -->
+```shell
+python examples/run_coco_experiment.py --experiment_name ranking_smoke --prediction_target ranking --evolution_control top_fraction --generate_dataset --function_id 1 --dimension 2 --instances_start 1 --instances_end 1 --seed 42 --max_generations 4 --max_true_evals 24 --pop_size 6
+python examples/run_coco_experiment.py --experiment_name ranking_smoke --prediction_target ranking --evolution_control top_fraction --ranking_metric kendall --train_decision_model --function_id 2 --dimension 2 --seed 42 --train_epochs 1 --train_hidden_dim 16 --train_batch_size 2 --train_steps_per_epoch 1 --train_shuffle_buffer 4 --device cpu
+python examples/run_coco_experiment.py --experiment_name ranking_smoke --prediction_target ranking --evolution_control top_fraction --ranking_metric kendall --function_id 2 --dimension 2 --instances_start 1 --instances_end 1 --seed 42 --max_generations 4 --max_true_evals 24 --pop_size 6 --no_coco_postprocessing
+python examples/run_coco_experiment.py --experiment_name ranking_smoke --prediction_target ranking --evolution_control top_fraction --ranking_metric weighted_kendall --train_decision_model --function_id 2 --dimension 2 --seed 42 --train_epochs 1 --train_hidden_dim 16 --train_batch_size 2 --train_steps_per_epoch 1 --train_shuffle_buffer 4 --device cpu
+python examples/run_coco_experiment.py --experiment_name ranking_smoke --prediction_target ranking --evolution_control top_fraction --ranking_metric weighted_kendall --function_id 2 --dimension 2 --instances_start 1 --instances_end 1 --seed 42 --max_generations 4 --max_true_evals 24 --pop_size 6 --no_coco_postprocessing
+python examples/run_coco_experiment.py --experiment_name ranking_smoke --prediction_target ranking --evolution_control top_fraction --ranking_metric ndcg --train_decision_model --function_id 2 --dimension 2 --seed 42 --train_epochs 1 --train_hidden_dim 16 --train_batch_size 2 --train_steps_per_epoch 1 --train_shuffle_buffer 4 --device cpu
+python examples/run_coco_experiment.py --experiment_name ranking_smoke --prediction_target ranking --evolution_control top_fraction --ranking_metric ndcg --function_id 2 --dimension 2 --instances_start 1 --instances_end 1 --seed 42 --max_generations 4 --max_true_evals 24 --pop_size 6 --no_coco_postprocessing
 ```
 
-### Generating dataset:
-```bash
-python examples/run_coco_experiment.py --experiment_name demo --generate_dataset --function_id 1
-```
-- Generated datasets are in files "results/{experiment_name}/f{function_id}_i{instance_id}_d{dimension}_s{seed}/dataset.jsonl"
+**Original improvement mode: generate, train, test.** Omitting `--prediction_target` has the
+same effect as the explicit `improvement` below.
 
-### Training PFN decision model:
-```bash
-python examples/run_coco_experiment.py --experiment_name demo --train_decision_model --function_id 1
+```shell
+python examples/run_coco_experiment.py --experiment_name improvement_smoke --prediction_target improvement --generate_dataset --function_id 1 --dimension 2 --instances_start 1 --instances_end 1 --seed 42 --max_generations 4 --max_true_evals 24 --pop_size 6
+python examples/run_coco_experiment.py --experiment_name improvement_smoke --prediction_target improvement --train_decision_model --function_id 2 --dimension 2 --seed 42 --train_epochs 1 --train_hidden_dim 16 --train_batch_size 2 --train_steps_per_epoch 1 --train_shuffle_buffer 4 --device cpu
+python examples/run_coco_experiment.py --experiment_name improvement_smoke --prediction_target improvement --function_id 2 --dimension 2 --instances_start 1 --instances_end 1 --seed 42 --max_generations 4 --max_true_evals 24 --pop_size 6 --no_coco_postprocessing
 ```
-- Trained models are in files "results/{experiment_name}/models/decision_model_dim{dimension}_heldout_f{function_id}.pt"
-- Training streams dataset records from JSONL files instead of loading the full dataset into RAM.
-- For large datasets, use `--train_steps_per_epoch` to cap epoch length and `--train_shuffle_buffer` to control bounded streaming shuffle memory.
+<!-- pipeline-smoke-commands:end -->
 
-### Testing PFN decision strategy:
-```bash
-python examples/run_coco_experiment.py --experiment_name demo --function_id 1
+Outputs under `results/<experiment_name>/`:
+
+- `f<function>_i<instance>_d<dimension>_s<seed>/dataset.jsonl`: generation records.
+- `models/decision_model_dim2_heldout_f2_ranking_<metric>.pt`: ranking checkpoints.
+- `models/decision_model_dim2_heldout_f2.pt`: original improvement checkpoint.
+- `f2_i1_d2_s42/generation_logs.jsonl`: online decisions, including target and metric metadata.
+
+JSONL logs append, including when testing multiple metrics in one experiment. Use their metric
+metadata when filtering; use a fresh experiment/output directory for independent repetitions.
+Checkpoints for different metrics have distinct names. Ranking testing fails if its trained
+checkpoint is missing; it cannot silently benchmark a random untrained PFN.
+
+The automated smoke test executes all ten commands above in temporary output directories,
+checks stored rankings, checkpoint loading, finite losses, minimum-distance decisions, and COCO
+output. Run all unit and CLI integration tests with:
+
+```shell
+python -m pytest tests -q
 ```
-- Testing logs are in files "results/{experiment_name}/f{function_id}_i{instance_id}_d{dimension}_s{seed}/generation_logs.jsonl"
-- COCO standartized results are available in files "results/{experiment_name}/cocopp/{experiment_name}_bbob_dim{dimension}_f{function_id}-{experiment_order}_{timestamp}/index1.html"
+
+## TabPFNv3 foundation selector
+
+Add `--model_type tabpfn_v3 --prediction_target ranking` and choose `--feature_extractor`:
+
+| Extractor | Representation and offline training |
+| --- | --- |
+| `ela` | The previous project's seven classical pflacco feature groups, raw X/y; 55 numeric features in the tested runtime. No training; ELA is not a neural network. |
+| `deepela_medium_50d_r10` | Official DeepELA medium-50d checkpoint, stride 1, ten repetitions; 24 features. No training. |
+| `tabpfn_attention` | Frozen TabPFNv3 contextual tokens followed by a **trained attention encoder**, 64 output features by default. Train with an auxiliary four-class MLP, then discard that classifier. |
+
+Both token extraction and final ranking regression explicitly select `ModelVersion.V3` rather
+than the library's moving default. The attention architecture follows the previous project's
+`_AttentionPool`: a learned query, multi-head attention, LayerNorm and a linear projection.
+The auxiliary MLP is `Linear -> GELU -> Dropout -> Linear(4)`. Only the attention encoder and
+this MLP receive gradients; **TabPFNv3 foundation weights stay frozen**. References:
+[official TabPFN version selection](https://github.com/PriorLabs/TabPFN),
+[official DeepELA](https://github.com/mvseiler/deep_ela).
+
+**Data generation:** each generation saves the true/surrogate rankings. After 100 real
+observations, ELA and DeepELA also save `landscape_features` from exactly the last 100 points
+**before** evaluating the current generation. The window follows actual objective-call order,
+including when its boundary cuts through a generation; it does not use objective-sorted history.
+Attention instead saves frozen `[100, 512]` V3 tokens in compressed content-addressed `tokens/*.npz` files referenced by `landscape_token_file`.
+Its learned features cannot be materialized before the LOFO encoder has been trained, so
+`landscape_features` is null in the raw attention dataset. Earlier generations have neither
+features nor tokens. `--feature_seed 42` is independent of the CMA-ES seed, and extractor
+randomness is isolated from the optimizer's NumPy random stream.
+
+**Attention training:** exclude all instances/seeds of `--function_id`, reconstruct each true
+trajectory across all collected dimensions, and label each eligible generation using its next
+**10 times that trajectory's dimension** true evaluations, using the target definition from
+`landscape_analysis/src/landscape_embeddings/data/future_improvement.py`:
+
+- `improvement = max(best_observed - best_future, 0)`;
+- divide by `robust_objective_scale(full_observed_prefix)`, the maximum of the 90%-10%
+  spread, IQR, scaled MAD and the original numerical floor;
+- classify with thresholds `[1e-4, 1e-2, 1e-1]` into classes 0, 1, 2, 3 (a threshold itself
+  belongs to the higher class).
+
+The scale/incumbent use the full observed prefix, exactly as in the old experiment; the encoder
+sees **only the last 100 points' tokens**. No future observations are encoder inputs. Trajectory
+tails without a complete 10D horizon are excluded from auxiliary training, not mislabeled zero.
+Train attention + MLP with four-class cross entropy using `--train_epochs`, `--train_batch_size`,
+`--train_lr`, `--train_hidden_dim` (MLP width), optional `--train_steps_per_epoch`, and
+`--attention_features` (encoder output width, default 64).
+
+Save only the encoder in `models/attention_dim<D>_heldout_f<F>.pt`. The checkpoint records the
+training function IDs/dimensions, sample/class counts and target definition, and contains **no MLP
+classifier parameters**. Then encode all eligible non-held-out ranking records into
+`attention_context/<encoder-checkpoint-sha256>/f*_i*_d*_s*/dataset.jsonl`. This derived bank is
+specific to that LOFO encoder and is checked against its fingerprint at inference. Tail records
+may enter the ranking context because their current-generation ranking labels are complete,
+even if they could not supply a future-improvement class for auxiliary training.
+
+**ELA/DeepELA training:** `--train_decision_model` remains a no-op. No model checkpoint or
+auxiliary head is needed for these two representations.
+
+**Testing:** evaluate full generations truly until 100 real observations exist, then compute
+features and retrieve the closest `min(--context_size, available)` generation records (default
+**1000**). Use all collected dimensions with the same extractor protocol, portfolio and common
+evolution control. Exclude the tested function across every dimension, instance and seed
+before deriving the feature schema, median imputation, mean/std scaling, and nearest neighbors.
+Neighbors use Euclidean distance in standardized feature space; missing ELA features use bank
+medians, and all-missing columns are dropped. The bank is held in RAM; only selected rows enter
+TabPFN. Online observations never enter this bank.
+
+For each surrogate, the same neighbors' features and its ranking distances form a regression
+context. TabPFNv3 `fit` constructs that task without weight optimization. Predict the five
+ranking distances, choose the minimum, and apply the unchanged common evolution control.
+Predictions are not clipped before selection. Logs contain neighbor identities/function IDs,
+distances, actual context size and all predicted ranking distances.
+
+Feature protocol schema 2 records chronological objective-call ordering. Regenerate older
+foundation datasets and attention encoders rather than mixing the earlier sorted-history
+representations with this protocol.
+
+Use the same extractor protocol, feature seed, portfolio and control for collection and testing.
+`--context_experiment NAME` reads another experiment under `--output_dir`, including its learned
+attention checkpoint/bank when applicable. `--ranking_metric` can change without recollecting
+ELA/DeepELA data; for attention, the same learned head/bank also supports all ranking metrics
+because its auxiliary classification objective is independent of them. `--tabpfn_estimators 2`
+sets the default inference ensemble size.
+
+### Foundation dependencies
+
+Use Python 3.11. The current workspace's `.venv` is configured and tested. For a new environment:
+
+```shell
+python -m pip install -r requirements-tabpfn-v3.txt
+python -m pip install -e ".[dev]"
+python -m pip install --no-deps pflacco==1.2.2
+python landscape_analysis/scripts/install_deepela_unified.py
+```
+
+As in the previous project, install pflacco without its obsolete numerical dependency pins;
+`requirements-tabpfn-v3.txt` specifies the runtime tested with all three extractors. Do not
+install `landscape_analysis/requirements-unified.txt` into this environment: it pins TabPFN 2.2.1.
+`landscape_analysis/` must be present, or pass its location with `--landscape_project_dir`.
+DeepELA's upstream revision tested here is `c0368677461f96a17536111ee947bf111e8b8425`.
+Its implementation/checkpoint fingerprint is included in the saved feature protocol.
+TabPFNv3 weights must be cached or accessible through your configured Prior Labs account;
+no token is needed when the weights are already available locally, as in this workspace.
+
+### Foundation smoke commands
+
+From the repository root, use the same activated Python environment as above. In PowerShell,
+these optional thread limits keep tiny CPU runs fast:
+
+```powershell
+$env:OMP_NUM_THREADS="1"
+$env:MKL_NUM_THREADS="1"
+```
+
+Each generation command below evaluates 130 real points on f1, providing three feature/ranking
+records after the 100-point warmup. Each evaluation on held-out f2 runs ten warmup generations
+and three actual **TabPFNv3** selections (115 true evaluations with top-50% control). The middle
+command trains the attention encoder, or demonstrates no-op training for ELA/DeepELA. Attention gets two complete 10D training targets and three ranking-context records. These tiny
+contexts and one-step attention training test plumbing, not representation or optimization quality.
+
+<!-- foundation-smoke-commands:start -->
+```shell
+python examples/run_coco_experiment.py --experiment_name v3_ela_smoke --model_type tabpfn_v3 --prediction_target ranking --feature_extractor ela --evolution_control top_fraction --generate_dataset --function_id 1 --dimension 2 --instances_start 1 --instances_end 1 --seed 42 --pop_size 10 --max_generations 13 --max_true_evals 130
+python examples/run_coco_experiment.py --experiment_name v3_ela_smoke --model_type tabpfn_v3 --prediction_target ranking --feature_extractor ela --train_decision_model --function_id 2 --dimension 2
+python examples/run_coco_experiment.py --experiment_name v3_ela_smoke --model_type tabpfn_v3 --prediction_target ranking --feature_extractor ela --evolution_control top_fraction --ranking_metric kendall --function_id 2 --dimension 2 --instances_start 1 --instances_end 1 --seed 42 --pop_size 10 --max_generations 13 --max_true_evals 130 --context_size 1000 --tabpfn_estimators 2 --no_coco_postprocessing
+python examples/run_coco_experiment.py --experiment_name v3_deepela_smoke --model_type tabpfn_v3 --prediction_target ranking --feature_extractor deepela_medium_50d_r10 --evolution_control top_fraction --generate_dataset --function_id 1 --dimension 2 --instances_start 1 --instances_end 1 --seed 42 --pop_size 10 --max_generations 13 --max_true_evals 130
+python examples/run_coco_experiment.py --experiment_name v3_deepela_smoke --model_type tabpfn_v3 --prediction_target ranking --feature_extractor deepela_medium_50d_r10 --train_decision_model --function_id 2 --dimension 2
+python examples/run_coco_experiment.py --experiment_name v3_deepela_smoke --model_type tabpfn_v3 --prediction_target ranking --feature_extractor deepela_medium_50d_r10 --evolution_control top_fraction --ranking_metric kendall --function_id 2 --dimension 2 --instances_start 1 --instances_end 1 --seed 42 --pop_size 10 --max_generations 13 --max_true_evals 130 --context_size 1000 --tabpfn_estimators 2 --no_coco_postprocessing
+python examples/run_coco_experiment.py --experiment_name v3_attention_smoke --model_type tabpfn_v3 --prediction_target ranking --feature_extractor tabpfn_attention --evolution_control top_fraction --generate_dataset --function_id 1 --dimension 2 --instances_start 1 --instances_end 1 --seed 42 --pop_size 10 --max_generations 13 --max_true_evals 130
+python examples/run_coco_experiment.py --experiment_name v3_attention_smoke --model_type tabpfn_v3 --prediction_target ranking --feature_extractor tabpfn_attention --evolution_control top_fraction --train_decision_model --function_id 2 --dimension 2 --seed 42 --train_epochs 1 --train_batch_size 2 --train_hidden_dim 16 --train_steps_per_epoch 1 --attention_features 64
+python examples/run_coco_experiment.py --experiment_name v3_attention_smoke --model_type tabpfn_v3 --prediction_target ranking --feature_extractor tabpfn_attention --evolution_control top_fraction --ranking_metric kendall --function_id 2 --dimension 2 --instances_start 1 --instances_end 1 --seed 42 --pop_size 10 --max_generations 13 --max_true_evals 130 --context_size 1000 --tabpfn_estimators 2 --no_coco_postprocessing
+```
+<!-- foundation-smoke-commands:end -->
+
+The optional real-model integration test executes these exact nine commands in temporary
+output directories, then adds 3D attention data and verifies a 2D query retrieves context from
+both dimensions with the correct per-trajectory 10D training horizons. On Windows it also
+executes `pipelines.bat` for custom PFN and all three foundation extractors in two-function
+LOFO runs. It is opt-in because it needs the dependencies and actual pretrained weights:
+
+```powershell
+$env:RUN_FOUNDATION_SMOKE="1"
+python -m pytest tests -q
+```
+
+### Batch and cluster pipelines
+
+`pipelines.bat` now runs all three stages with actual arguments instead of placeholder `?` values.
+Its positional arguments are target, metric, common control, experiment name, optional model type
+(`custom_pfn` / `tabpfn_v3`) and optional feature extractor (`ela` by default). Defaults use
+24 functions, dimension 5 and 15 instances. `OUTPUT_DIR` overrides the output root
+(default `results`, paths with spaces are supported). This PowerShell example runs a tiny two-function LOFO
+cycle through all three stages:
+
+```powershell
+$env:FUNCTION_START="1"
+$env:FUNCTION_END="2"
+$env:DIMENSION="2"
+$env:INSTANCES_END="1"
+$env:MAX_GENERATIONS="3"
+$env:MAX_TRUE_EVALS="18"
+$env:POP_SIZE="6"
+$env:TRAIN_EPOCHS="1"
+$env:TRAIN_HIDDEN_DIM="16"
+$env:EVAL_EXTRA_ARGS="--no_coco_postprocessing"
+.\pipelines.bat ranking kendall top_fraction ranking_batch_smoke
+```
+
+The PBS scripts `generate_datasets.sh`, `final_train_pfn.sh`, and `eval_pfn_v2.sh` also accept
+`PREDICTION_TARGET`, `RANKING_METRIC`, `EVOLUTION_CONTROL`, and optional JSON
+`EVOLUTION_CONTROL_KWARGS` environment variables, plus `MODEL_TYPE` and `FEATURE_EXTRACTOR`. Set `EXPERIMENT` in generation/training;
+set `TRAIN_EXPERIMENT` and `EVAL_EXPERIMENT` in evaluation. The evaluator checks the appropriate
+metric-specific checkpoint filename for the custom PFN; foundation mode reads the training
+experiment's feature bank instead. Defaults retain the original improvement experiment.
+Foundation jobs install `requirements-tabpfn-v3.txt` and pflacco; generation/evaluation also
+install DeepELA when selected. Jobs fail on command errors, and copy back only their own
+function/checkpoint artifacts to avoid overwriting concurrent folds.
+PBS resource requests and site-specific paths remain unchanged; submit only after preceding
+stages finish. Local tests validate their Bash syntax, not execution on MetaCentrum.
 
 ### Generating evaluation graphs:
 ```bash

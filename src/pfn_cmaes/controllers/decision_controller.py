@@ -37,6 +37,7 @@ class DecisionController:
         optimizer_state: dict,
         generation_index: int,
         run_metadata: dict | None = None,
+        state_metadata: dict | None = None,
     ) -> tuple[SurrogateBundle, SurrogateDecision]:
         """
         Build the decision state, query the decision model, and return the
@@ -57,6 +58,8 @@ class DecisionController:
         run_metadata:
             Stable run identifiers. Decision models may use these for
             reproducibility; the PFN feature representation ignores them.
+        state_metadata:
+            Additional state features, including landscape representations.
 
         Returns
         -------
@@ -139,7 +142,7 @@ class DecisionController:
             incumbent_x=incumbent_x.copy(),
             incumbent_y=float(incumbent_y),
             optimizer_state=optimizer_state,
-            metadata=dict(run_metadata or {}),
+            metadata={**(run_metadata or {}), **(state_metadata or {})},
         )
 
         decision = self.decision_model.score(

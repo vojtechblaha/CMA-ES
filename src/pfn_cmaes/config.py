@@ -2,9 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Optional, Type
+from typing import TYPE_CHECKING, Any, Dict, Optional, Type
 
 from .interfaces import DecisionModel, EvolutionControl, OptimizerBackend, SurrogateModel
+
+if TYPE_CHECKING:
+    from .landscape_features import LandscapeFeatureExtractor
 
 
 @dataclass(slots=True)
@@ -25,6 +28,7 @@ class DatasetConfig:
     metric_eps: float = 1e-12
     metric_clip_value: float = 5.0
     keep_full_history_in_records: bool = True
+    prediction_target: str = "improvement"
 
 
 @dataclass(slots=True)
@@ -64,3 +68,4 @@ class ExperimentConfig:
     decision_model: DecisionModel
     dataset: DatasetConfig = field(default_factory=DatasetConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
+    feature_extractor: LandscapeFeatureExtractor | None = None

@@ -1,0 +1,15 @@
+# Tested together on Python 3.11. Install pflacco separately with --no-deps:
+# its old metadata pins conflict with the maintained runtime, as in landscape_analysis.
+numpy==1.26.4
+pandas==2.0.3
+scipy==1.14.1
+scikit-learn==1.6.1
+matplotlib==3.8.4
+torch==2.5.1
+torchvision==0.20.1
+tabpfn==9.2.0
+lightning==2.6.6
+glob2==0.7
+numdifftools==0.9.41
+SALib==1.4.7
+pyDOE==0.3.8

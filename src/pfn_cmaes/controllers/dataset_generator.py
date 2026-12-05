@@ -7,6 +7,7 @@ import numpy as np
 
 from ..history import EvaluationHistory
 from ..interfaces import ObjectiveFunction, OptimizerBackend
+from ..ranking import PREDICTION_TARGETS, objective_ranks
 from ..types import DatasetRecord, EvaluatedPopulation, EvolutionControlResult
 from .surrogate_bundle import SurrogateBundle
 
@@ -20,21 +21,26 @@ class BundleGenerationArtifacts:
 
 
 class DatasetGenerationController:
-    """Runs all surrogate bundles in parallel on the same generation.
+    """Evaluate all surrogates from the same pre-generation history.
 
-    For each surrogate bundle, we:
+    In improvement mode, for each surrogate bundle, we:
     1. predict on the current population,
     2. apply evolution control,
     3. update a clone of the optimizer with the merged ranking,
     4. ask the next generation from the clone,
     5. truly evaluate that lookahead population,
-    6. score the bundle by one-step normalized log-improvement.
+    6. score the bundle by positive improvement per current true evaluation.
 
+    Ranking mode instead records raw predicted and true ranks of the current
+    candidates, before evolution control, without lookahead evaluations.
     The real optimizer trajectory remains purely true-evaluated.
     """
 
-    def __init__(self):
-        pass
+    def __init__(self, prediction_target: str = "improvement", common_evolution_control: dict | None = None):
+        if prediction_target not in PREDICTION_TARGETS:
+            raise ValueError(f"Unknown prediction target: {prediction_target!r}")
+        self.prediction_target = prediction_target
+        self.common_evolution_control = common_evolution_control
 
     def evaluate_all_bundles(
         self,
@@ -54,10 +60,18 @@ class DatasetGenerationController:
         scores: dict[str, float] = {}
 
         optimizer_state = optimizer.get_state()
+        predictions: dict[str, np.ndarray] = {}
         for bundle in bundles:
             if hasattr(bundle.surrogate, "set_optimizer_state"):
                 bundle.surrogate.set_optimizer_state(optimizer_state)
             surrogate_population = bundle.surrogate.predict(history_x, history_y, candidate_x)
+            if self.prediction_target == "ranking":
+                if not np.array_equal(surrogate_population.x, candidate_x):
+                    raise ValueError("Surrogate predictions must preserve candidate_x row order.")
+                prediction = np.asarray(surrogate_population.y_pred, dtype=float).copy()
+                objective_ranks(prediction)  # Fail early on malformed or nonfinite predictions.
+                predictions[bundle.name] = prediction
+                continue
             ec_result = bundle.evolution_control.select_and_evaluate(surrogate_population, objective)
 
             optimizer_clone = optimizer.clone()
@@ -113,6 +127,19 @@ class DatasetGenerationController:
             metadata={
                 "lookahead_best_y": {name: art.lookahead_best_y for name, art in artifacts.items()},
                 "real_generation_best_y": float(real_population.best_y),
+                **(
+                    {
+                        "common_evolution_control": self.common_evolution_control,
+                        "ranking_encoding": "one_based_average_rank_per_candidate",
+                    }
+                    if self.prediction_target == "ranking"
+                    else {}
+                ),
             },
+            prediction_target=self.prediction_target,
+            true_ranks=objective_ranks(true_y) if self.prediction_target == "ranking" else None,
+            surrogate_ranks={name: objective_ranks(y) for name, y in predictions.items()},
+            true_y=true_y.copy() if self.prediction_target == "ranking" else None,
+            surrogate_predictions=predictions,
         )
         return artifacts, record, real_population

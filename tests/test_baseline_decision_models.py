@@ -92,6 +92,28 @@ def test_controller_exposes_stable_run_coordinates() -> None:
     assert model.metadata == {"function_id": 8, "instance_id": 12}
 
 
+def test_controller_preserves_run_coordinates_with_landscape_features() -> None:
+    model = CapturingDecisionModel()
+    controller = DecisionController(decision_model=model)
+    bundles = [SurrogateBundle(name="policy_0", surrogate=object(), evolution_control=object())]
+
+    controller.choose_bundle(
+        bundles=bundles,
+        history=EvaluationHistory(),
+        candidate_x=np.zeros((10, 5), dtype=np.float32),
+        optimizer_state={},
+        generation_index=4,
+        run_metadata={"function_id": 8, "instance_id": 12},
+        state_metadata={"landscape_features": {"feature": 0.25}},
+    )
+
+    assert model.metadata == {
+        "function_id": 8,
+        "instance_id": 12,
+        "landscape_features": {"feature": 0.25},
+    }
+
+
 @pytest.mark.parametrize(
     "model_type, argument",
     [(UniformRandomDecisionModel, -1), (RoundRobinDecisionModel, -1)],

@@ -113,6 +113,13 @@ class DatasetRecord:
     surrogate_scores: Dict[str, float]
     optimizer_state: Dict[str, Any]
     metadata: Dict[str, Any] = field(default_factory=dict)
+    prediction_target: str = "improvement"
+    true_ranks: Array | None = None
+    surrogate_ranks: Dict[str, Array] = field(default_factory=dict)
+    true_y: Array | None = None
+    surrogate_predictions: Dict[str, Array] = field(default_factory=dict)
+    landscape_features: Dict[str, float | None] | None = None
+    landscape_token_file: str | None = None
 
 
 @dataclass(slots=True)

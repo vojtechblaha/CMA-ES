@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 from typing import Callable
 
 import numpy as np
@@ -9,9 +10,12 @@ from .controllers.dataset_generator import DatasetGenerationController
 from .controllers.decision_controller import DecisionController
 from .controllers.surrogate_bundle import SurrogateBundle
 from .history import EvaluationHistory
+from .landscape_features import HISTORY_WINDOW
 from .metrics import CounterfactualImprovementMetric
+from .ranking import PREDICTION_TARGETS
 from .storage.run_logger import RunLogger
-from .types import GenerationLog, RunSummary
+from .stubs.evolution_controls import EvaluateAll
+from .types import GenerationLog, RunSummary, SurrogateDecision, SurrogatePopulation
 
 
 class PFNSurrogateExperiment:
@@ -19,7 +23,29 @@ class PFNSurrogateExperiment:
 
     def __init__(self, config: ExperimentConfig):
         self.config = config
+        if config.dataset.prediction_target not in PREDICTION_TARGETS:
+            raise ValueError(f"Unknown prediction target: {config.dataset.prediction_target!r}")
+        if config.feature_extractor is not None and config.dataset.prediction_target != "ranking":
+            raise ValueError("Landscape features are supported with ranking targets only.")
         self.bundles = [SurrogateBundle.from_spec(spec) for spec in config.surrogate_specs]
+        self.common_evolution_control = None
+        if config.dataset.prediction_target == "ranking":
+            if not self.bundles:
+                raise ValueError("Ranking mode requires at least one surrogate.")
+            first = config.surrogate_specs[0]
+            if any(
+                spec.evolution_control_cls != first.evolution_control_cls
+                or spec.evolution_control_kwargs != first.evolution_control_kwargs
+                for spec in config.surrogate_specs
+            ):
+                raise ValueError("Ranking mode requires the same evolution control and parameters for all surrogates.")
+            self.common_evolution_control = {
+                "class": first.evolution_control_cls.__name__,
+                "kwargs": dict(first.evolution_control_kwargs),
+            }
+            # Adaptive control state follows the run, even when the surrogate changes.
+            for bundle in self.bundles[1:]:
+                bundle.evolution_control = self.bundles[0].evolution_control
         self.decision_model = config.decision_model
         self.metric = CounterfactualImprovementMetric(
             eps=config.dataset.metric_eps,
@@ -33,8 +59,26 @@ class PFNSurrogateExperiment:
         optimizer = self.config.optimizer_backend_cls(**self.config.optimizer_kwargs)
         history = EvaluationHistory()
         generation_logs: list[GenerationLog] = []
+        extractor = self.config.feature_extractor
+        # Legacy optimizer/surrogate history sorts each evaluated population by y.
+        # A separate bounded window preserves actual objective-call order, including
+        # when the 100-point boundary cuts through a generation or a selected subset.
+        recent_true: deque[tuple[np.ndarray, float]] = deque(maxlen=HISTORY_WINDOW)
+        if extractor is not None:
+            true_objective = objective
 
-        dataset_controller = DatasetGenerationController()
+            def recorded_objective(x):
+                point = np.asarray(x, dtype=float).copy()
+                value = true_objective(x)
+                recent_true.append((point, float(value)))
+                return value
+
+            objective = recorded_objective
+
+        dataset_controller = DatasetGenerationController(
+            self.config.dataset.prediction_target,
+            self.common_evolution_control,
+        )
         decision_controller = DecisionController(decision_model=self.decision_model)
 
         generation_index = 0
@@ -44,6 +88,15 @@ class PFNSurrogateExperiment:
 
             candidate_x = optimizer.ask()
             incumbent_before = history.incumbent_y
+            feature_history_count = len(recent_true)
+            features = (
+                extractor.extract(
+                    np.asarray([point for point, _ in recent_true], dtype=float),
+                    np.asarray([value for _, value in recent_true], dtype=float),
+                )
+                if extractor is not None
+                else None
+            )
             run_meta = {
                 "run_id": run_id,
                 "function_id": run_cfg.function_id,
@@ -61,6 +114,12 @@ class PFNSurrogateExperiment:
                     run_metadata=run_meta,
                     generation_index=generation_index,
                 )
+                if extractor is not None:
+                    dataset_record.landscape_features = features
+                    dataset_record.metadata["feature_protocol"] = dict(extractor.protocol)
+                    dataset_record.metadata["feature_history_count"] = feature_history_count
+                    if extractor.last_tokens is not None:
+                        dataset_record.landscape_token_file = logger.log_landscape_tokens(extractor.last_tokens)
                 logger.log_dataset_record(dataset_record)
                 optimizer.tell(real_population.x, real_population.y)
                 history.append(real_population)
@@ -74,6 +133,8 @@ class PFNSurrogateExperiment:
                     num_surrogate_evals=len(candidate_x) * len(self.bundles),
                     dataset_scores={name: art.score for name, art in artifacts.items()},
                     metadata={
+                        "prediction_target": self.config.dataset.prediction_target,
+                        "common_evolution_control": self.common_evolution_control,
                         "optimizer_state_after": optimizer.get_state(),
                         "optimizer_state_before": optimizer.get_state(),
                         "counterfactual_lookahead_best_y": {
@@ -82,19 +143,38 @@ class PFNSurrogateExperiment:
                     },
                 )
             else:
-                chosen_bundle, decision = decision_controller.choose_bundle(
-                    bundles=self.bundles,
-                    history=history,
-                    candidate_x=candidate_x,
-                    optimizer_state=optimizer.get_state(),
-                    generation_index=generation_index,
-                    run_metadata=run_meta,
-                )
                 optimizer_state_before = optimizer.get_state()
-                if hasattr(chosen_bundle.surrogate, "set_optimizer_state"):
-                    chosen_bundle.surrogate.set_optimizer_state(optimizer_state_before)
-                surrogate_population = chosen_bundle.surrogate.predict(history.x, history.y, candidate_x)
-                ec_result = chosen_bundle.evolution_control.select_and_evaluate(surrogate_population, objective)
+                if extractor is not None and features is None:
+                    # No artificial padding, oracle features or random-model fallback.
+                    chosen_bundle = self.bundles[0]
+                    decision = SurrogateDecision(
+                        {},
+                        chosen_bundle.name,
+                        {
+                            "model_type": "tabpfn_v3",
+                            "warmup": True,
+                            "history_size": history.num_evaluations,
+                            "required_history": HISTORY_WINDOW,
+                        },
+                    )
+                    ec_result = EvaluateAll().select_and_evaluate(
+                        SurrogatePopulation(candidate_x, np.zeros(len(candidate_x))),
+                        objective,
+                    )
+                else:
+                    chosen_bundle, decision = decision_controller.choose_bundle(
+                        bundles=self.bundles,
+                        history=history,
+                        candidate_x=candidate_x,
+                        optimizer_state=optimizer_state_before,
+                        generation_index=generation_index,
+                        run_metadata=run_meta,
+                        state_metadata={"landscape_features": features} if extractor is not None else None,
+                    )
+                    if hasattr(chosen_bundle.surrogate, "set_optimizer_state"):
+                        chosen_bundle.surrogate.set_optimizer_state(optimizer_state_before)
+                    surrogate_population = chosen_bundle.surrogate.predict(history.x, history.y, candidate_x)
+                    ec_result = chosen_bundle.evolution_control.select_and_evaluate(surrogate_population, objective)
                 optimizer.tell(ec_result.merged_ranking.x, ec_result.merged_ranking.y)
                 history.append(ec_result.true_evaluated)
                 true_ratio = len(ec_result.true_evaluated.y) / max(len(candidate_x), 1)
@@ -118,6 +198,8 @@ class PFNSurrogateExperiment:
                     num_surrogate_evals=len(ec_result.surrogate_evaluated.y_pred),
                     decision_goodness=decision.goodness,
                     metadata={
+                        "prediction_target": self.config.dataset.prediction_target,
+                        "common_evolution_control": self.common_evolution_control,
                         "decision_metadata": decision.metadata,
                         "ec_metadata": ec_result.metadata,
                         "optimizer_state_after": optimizer.get_state(),

@@ -12,6 +12,7 @@ except ImportError:  # pragma: no cover
     torch = None
 
 from ..interfaces import DecisionModel
+from ..ranking import PREDICTION_TARGETS, RANKING_METRICS
 from ..types import GenerationState, SurrogateDecision
 
 
@@ -28,6 +29,12 @@ class PFNDecisionConfig:
     include_optimizer_features_in_context: bool = True
     tie_margin: float = 1e-3
     temperature: float = 1.0
+    prediction_target: str = "improvement"
+    ranking_metric: str = "kendall"
+
+    def __post_init__(self) -> None:
+        if self.prediction_target not in PREDICTION_TARGETS or self.ranking_metric not in RANKING_METRICS:
+            raise ValueError("Invalid prediction target or ranking metric.")
 
 
 class PFNBackboneProtocol(Protocol):
@@ -267,6 +274,7 @@ class PFNDecisionModel(DecisionModel):
 
         self.device = torch.device(self.config.device)
         self.dtype = self._resolve_dtype(self.config.dtype)
+        self.trained_surrogate_names: list[str] | None = None
 
         self.backbone = backbone
         if self.backbone is None:
@@ -286,6 +294,8 @@ class PFNDecisionModel(DecisionModel):
     ) -> SurrogateDecision:
         if not surrogate_names:
             raise ValueError("surrogate_names must not be empty.")
+        if self.trained_surrogate_names and surrogate_names != self.trained_surrogate_names:
+            raise ValueError("Runtime surrogate_names do not match checkpoint surrogate_names.")
 
         context_x_np, context_y_np, candidate_x_np, action_ids_np, debug = self.featurizer.build(
             state=state,
@@ -322,6 +332,23 @@ class PFNDecisionModel(DecisionModel):
         if not np.isfinite(scores).all():
             raise ValueError(f"PFN backbone returned non-finite scores: {scores}")
 
+        if self.config.prediction_target == "ranking":
+            distances = torch.sigmoid(scores_t).detach().cpu().numpy().reshape(-1)
+            predicted = {name: float(d) for name, d in zip(surrogate_names, distances, strict=True)}
+            # Raw logits preserve ordering even when sigmoid saturates numerically.
+            chosen_idx = int(np.argmin(scores))
+            return SurrogateDecision(
+                goodness={name: -distance for name, distance in predicted.items()},
+                chosen_surrogate_name=surrogate_names[chosen_idx],
+                metadata={
+                    "model_type": "set_conditioned_pfn_decision_model",
+                    "prediction_target": "ranking",
+                    "ranking_metric": self.config.ranking_metric,
+                    "predicted_distances": predicted,
+                    "debug": debug,
+                },
+            )
+
         scaled_scores = scores / max(float(self.config.temperature), 1e-8)
         goodness = {name: float(score) for name, score in zip(surrogate_names, scaled_scores, strict=True)}
 
@@ -352,6 +379,14 @@ class PFNDecisionModel(DecisionModel):
 
     def _load_backbone(self, checkpoint_path: str) -> PFNBackboneProtocol:
         checkpoint = torch.load(Path(checkpoint_path), map_location=self.device, weights_only=True)
+        self.trained_surrogate_names = list(checkpoint.get("surrogate_names", []))
+        if checkpoint.get("prediction_target", "improvement") != self.config.prediction_target:
+            raise ValueError("Checkpoint prediction target does not match PFNDecisionConfig.")
+        if (
+            self.config.prediction_target == "ranking"
+            and checkpoint.get("ranking_metric") != self.config.ranking_metric
+        ):
+            raise ValueError("Checkpoint ranking metric does not match PFNDecisionConfig.")
 
         if "model" in checkpoint:
             model = checkpoint["model"]
