@@ -71,6 +71,7 @@ There are three pipeline stages:
 
 ## Package structure
 
+- `paper/` — [paper outline and ordered experiment plan](paper/README.md)
 - `scripts/` — [analysis tools, PBS jobs, and Windows launchers](scripts/README.md)
 - `results/`, `eval_results/`, and `outputs/` — local generated data and research artifacts, excluded from Git
 - `config.py` — experiment configuration dataclasses
