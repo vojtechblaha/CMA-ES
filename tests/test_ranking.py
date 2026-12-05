@@ -249,6 +249,41 @@ def test_reordered_surrogate_predictions_rejected():
         )
 
 
+def test_training_seed_controls_weights_independently_of_ambient_rng(tmp_path):
+    torch.set_num_threads(1)
+    record, specs = make_record()
+    JSONLWriter(tmp_path / "f1_i1_d2_s42" / "dataset.jsonl").append(record)
+    names = [spec.name for spec in specs]
+    config = DecisionTrainingConfig(
+        prediction_target="ranking",
+        ranking_metric="kendall",
+        common_evolution_control=common_control_metadata(specs, "ranking"),
+        epochs=1,
+        batch_size=1,
+        hidden_dim=16,
+        steps_per_epoch=1,
+        seed=42,
+        print_class_stats=False,
+    )
+
+    def train(seed, ambient_seed):
+        torch.manual_seed(ambient_seed)
+        path = train_decision_model(
+            experiment_root=tmp_path,
+            target_dimension=2,
+            held_out_function_id=2,
+            surrogate_names=names,
+            pfn_config=PFNDecisionConfig(),
+            training_config=replace(config, seed=seed),
+        )
+        return torch.load(path, weights_only=True)["model_state_dict"]
+
+    first, repeated = train(42, 1000), train(42, 2000)
+    assert all(torch.equal(first[key], repeated[key]) for key in first)
+    changed = train(43, 1000)
+    assert any(not torch.equal(first[key], changed[key]) for key in first)
+
+
 def test_common_control_overrides_and_missing_checkpoint(tmp_path):
     args = parse_args(
         [

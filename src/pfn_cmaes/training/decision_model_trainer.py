@@ -564,6 +564,8 @@ def train_decision_model(
     pfn_config: PFNDecisionConfig,
     training_config: DecisionTrainingConfig,
 ) -> Path:
+    # Seed initialization, dropout, and DataLoader RNG, not only streaming shuffle.
+    torch.manual_seed(training_config.seed)
     first_record = _first_valid_training_record(
         experiment_root=experiment_root,
         target_dimension=target_dimension,
@@ -710,6 +712,7 @@ def train_decision_model(
             "surrogate_names": list(surrogate_names),
             "dimension": target_dimension,
             "held_out_function_id": held_out_function_id,
+            "training_seed": training_config.seed,
             "prediction_target": training_config.prediction_target,
             "ranking_metric": training_config.ranking_metric
             if training_config.prediction_target == "ranking"
