@@ -29,12 +29,14 @@ from scripts.local.e00_validation import (  # noqa: E402
     METRICS,
     PORTFOLIO,
     file_hash,
+    read_jsonl,
     require,
     run_directory,
     validate_checkpoint,
     validate_dataset,
     validate_evaluation,
     validate_training_log,
+    validate_warmup_prefix,
 )
 from scripts.local.verify_coco_instances import info_ids  # noqa: E402
 
@@ -173,7 +175,17 @@ def stop_process_tree(process: subprocess.Popen) -> None:
 
 
 class Pilot:
-    def __init__(self, output: Path, device: str, timeout: float, project: Path, include_foundation: bool):
+    def __init__(
+        self,
+        output: Path,
+        device: str,
+        timeout: float,
+        project: Path,
+        include_foundation: bool,
+        warmup_true_evals: int = 100,
+    ):
+        require(warmup_true_evals in range(0, 200, 10), "Pilot warm-up must be a multiple of ten from zero through 190")
+        self.warmup_true_evals = warmup_true_evals
         self.output, self.device, self.timeout, self.project = output.resolve(), device, timeout, project.resolve()
         # JSONL logging appends. Refuse even an empty existing directory rather than mix attempts.
         self.output.mkdir(parents=True, exist_ok=False)
@@ -207,6 +219,7 @@ class Pilot:
                 "population": 10,
                 "collection_generations": 20,
                 "true_budget": 200,
+                "warmup_true_evals": warmup_true_evals,
                 "evaluation_max_generations": 40,
                 "train_steps": 1,
                 "context_size": 1000,
@@ -214,6 +227,7 @@ class Pilot:
             "packages": versions,
             "commands": [],
             "families": {},
+            "warmup_references": {},
             "foundation": {
                 "requested": include_foundation,
                 "preflight_blockers": foundation_blockers(self.project, versions),
@@ -475,7 +489,16 @@ class Pilot:
         for metric in METRICS:
             evaluation = f"e00_{name}_{metric}"
             for function in FUNCTIONS:
-                extra = ["--ranking_metric", metric, "--max_generations", "40", "--max_true_evals", "200"]
+                extra = [
+                    "--ranking_metric",
+                    metric,
+                    "--max_generations",
+                    "40",
+                    "--max_true_evals",
+                    "200",
+                    "--warmup_true_evals",
+                    str(self.warmup_true_evals),
+                ]
                 if extractor is None:
                     filename = checkpoint_filename(5, function, "ranking", metric)
                     destination = self.output / "artifacts" / evaluation / "models" / filename
@@ -485,7 +508,18 @@ class Pilot:
                     extra += ["--context_experiment", experiment, "--context_size", "1000", "--tabpfn_estimators", "2"]
                 self.cli(f"{name}_eval_f{function}_{metric}", evaluation, function, extra, extractor)
                 run = run_directory(self.output / "artifacts" / evaluation, function)
-                audit = validate_evaluation(run, function, metric, foundation=extractor is not None)
+                audit = validate_evaluation(
+                    run,
+                    function,
+                    metric,
+                    foundation=extractor is not None,
+                    warmup_true_evals=self.warmup_true_evals,
+                )
+                audit["warmup_prefix"] = validate_warmup_prefix(
+                    run,
+                    run_directory(self.output / "artifacts/e00_warmup_reference", function),
+                    max(self.warmup_true_evals, 100 if extractor else 0),
+                )
                 info = self.output / "exdata" / f"{evaluation}_bbob_dim5_f{function}" / f"bbobexp_f{function}.info"
                 require(info_ids(info) == [1], f"COCO instance mismatch: {info}")
                 audit["coco_info"] = str(info)
@@ -494,6 +528,44 @@ class Pilot:
         evidence["status"] = "passed"
         self.save()
 
+    def warmup_references(self) -> None:
+        # Collection fits every surrogate before tell(). In particular sklearn
+        # SVR consumes NumPy's global RNG, also used by pycma. A separate run
+        # without predictions is the independent pure-CMA-ES reference.
+        required = max(100, self.warmup_true_evals)
+        for function in FUNCTIONS:
+            self.cli(
+                f"warmup_reference_f{function}",
+                "e00_warmup_reference",
+                function,
+                [
+                    "--fixed_surrogate",
+                    PORTFOLIO[0],
+                    "--evolution_control",
+                    "all",
+                    "--warmup_true_evals",
+                    str(required),
+                    "--max_generations",
+                    str(required // 10),
+                    "--max_true_evals",
+                    str(required),
+                ],
+                stage="warmup_reference",
+            )
+            run = run_directory(self.output / "artifacts/e00_warmup_reference", function)
+            (summary,) = read_jsonl(run / "run_summary.jsonl")
+            require(summary["true_evaluations"] == required, "Incomplete pure-CMA-ES reference")
+            require(
+                all(log["surrogate_name"] is None and log["num_true_evals"] == 10 for log in summary["logs"]),
+                "Reference queried a surrogate or used a partial population",
+            )
+            self.report["warmup_references"][str(function)] = {
+                "run_directory": str(run),
+                "true_evaluations": required,
+                "summary_sha256": file_hash(run / "run_summary.jsonl"),
+            }
+            self.save()
+
     def run(self) -> int:
         try:
             tests = [
@@ -501,13 +573,27 @@ class Pilot:
                 "test_landscape_chronology.py",
                 "test_tabpfn_selector.py",
                 "test_baseline_decision_models.py",
+                "test_shared_warmup.py",
             ]
             self.command(
                 "contracts",
                 [sys.executable, "-m", "pytest", "-q", *[str(REPO_ROOT / "tests" / name) for name in tests]],
                 "contracts",
             )
+            self.warmup_references()
             self.family()
+            if (
+                self.warmup_true_evals == 100
+                and self.report["families"].get("custom_pfn", {}).get("status") == "passed"
+            ):
+                self.report["shared_warmup"] = {
+                    "status": "passed",
+                    "evidence": "Policy-prefix contracts and six custom-PFN/pure-CMA-ES prefix audits",
+                    "foundation_runtime": "Feature-path contracts passed; real foundation checks remain pending",
+                }
+                self.report["pending_gates"] = [
+                    g for g in self.report["pending_gates"] if not g.startswith("Common 100-")
+                ]
             foundation = self.report["foundation"]
             if foundation["requested"] and not foundation["preflight_blockers"]:
                 for extractor in EXTRACTORS:
@@ -542,12 +628,27 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--timeout", type=float, default=600, help="Timeout in seconds for each subprocess.")
     parser.add_argument("--include-foundation", action="store_true", help="Also exercise all three real extractors.")
+    parser.add_argument(
+        "--warmup-true-evals",
+        type=int,
+        default=100,
+        help="Shared online initialization; zero repeats the old pilot protocol.",
+    )
     parser.add_argument("--landscape-project-dir", type=Path, default=REPO_ROOT / "landscape_analysis")
     args = parser.parse_args(argv)
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be finite and positive")
+    if args.warmup_true_evals not in range(0, 200, 10):
+        parser.error("--warmup-true-evals must be a multiple of ten from zero through 190")
     try:
-        pilot = Pilot(args.output_dir, args.device, args.timeout, args.landscape_project_dir, args.include_foundation)
+        pilot = Pilot(
+            args.output_dir,
+            args.device,
+            args.timeout,
+            args.landscape_project_dir,
+            args.include_foundation,
+            args.warmup_true_evals,
+        )
     except FileExistsError:
         parser.error("--output-dir already exists; choose a fresh directory to prevent appended or mixed runs")
     return pilot.run()
