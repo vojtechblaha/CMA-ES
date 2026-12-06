@@ -1,6 +1,6 @@
 # Experiment plan
 
-Draft specification for the paper. See the [paper outline](outline.md) for the manuscript structure. E00 is in progress; E01–E12 remain planned. Common warm-up passed runtime policy contracts and the six custom-PFN prefix audits; real foundation execution and matched improvement controls still require verification before full runs.
+Draft specification for the paper. See the [paper outline](outline.md) for the manuscript structure. E00 is in progress; E01–E12 remain planned. Common warm-up and both matched improvement formulations passed their small custom-PFN pilots. Real foundation execution, full context coverage, and representative resource checks remain gates before full runs.
 
 # Research questions and claims
 
@@ -82,7 +82,7 @@ Execution order is E00 → collect/version the corpora → E01 → E02 and E03 �
 | E11 | Attention-training ablation | Added value of learning the attention head | Section 5.7 or supplement |
 | E12 | Dimension extension | Whether the conclusions persist after retraining in D=10 | Supplement or expanded paper |
 
-All entries start as planned. E00 is a launch gate; E01–E07 form the primary study. E08 is required if we claim comparability to the old initialization protocol. E09 is the first general robustness extension.
+E00 is partially verified; E01–E12 remain planned. E00 is a launch gate; E01–E07 form the primary study. E08 is required if we claim comparability to the old initialization protocol. E09 is the first general robustness extension.
 
 ## E00 Correctness and cost pilot
 
@@ -96,7 +96,7 @@ All entries start as planned. E00 is a launch gate; E01–E07 form the primary s
 
 **Placement:** Section 4 implementation details and supplement. **Done when:** pilot checks pass for every path and the primary protocol is frozen.
 
-**Implementation entry point:** [E00 launcher](../scripts/local/run_e00_pilot.py), with [usage and report semantics](../scripts/README.md#e00-pilot). The launcher first exercises the custom-PFN path with common 100-evaluation warm-up; real feature paths are opt-in. Reports distinguish passed pilot paths from pending full-study gates. Matched improvement controls remain a separate implementation task.
+**Implementation entry point:** [E00 launcher](../scripts/local/run_e00_pilot.py), with [usage and report semantics](../scripts/README.md#e00-pilot). The launcher first exercises the custom-PFN path with common 100-evaluation warm-up; real feature paths are opt-in. The [matched-target launcher](../scripts/local/run_matched_controls_pilot.py) verifies joint labels, both improvement formulations, and shared training states. Reports distinguish passed pilot paths from pending full-study gates.
 
 **Progress:** the [E00 status report](e00_status.md) records the verified custom-PFN run and remaining gates. E00 is partial; the primary study is not yet cleared to launch.
 
@@ -148,7 +148,7 @@ I_BCE retains the previous positive-label rule: within 10% of the best-to-worst 
 
 **Measurements:** paired online performance differences and selected-surrogate regret; report offline labeling cost separately.
 
-**Deliverable:** Table 4 and Section 5.3. **Prerequisite:** matched five-surrogate improvement generation and I_MSE are proposed additions, not existing CLI capabilities. **Training:** 48 checkpoints. **Extra online runs:** 2 × 360 = **720**; reuse E03 ranking runs.
+**Deliverable:** Table 4 and Section 5.3. **Prerequisite:** joint ranking/improvement collection is implemented with `--collect_improvement_labels`; `--prediction_target improvement_bce` and `improvement_mse` passed the two-function correctness pilot. The full matched corpus and study runs remain outstanding. **Training:** 48 checkpoints. **Extra online runs:** 2 × 360 = **720**; reuse E03 ranking runs.
 
 ## E05 TabPFN across all extractors and criteria
 
@@ -228,7 +228,7 @@ The primary planned contrasts are I_MSE against each custom ranking target, cust
 
 - [ ] E00 passes and the common warm-up is implemented for every required policy.
 
-- [ ] Matched improvement labels and I_MSE are implemented and verified on identical states.
+- [x] Matched improvement labels and I_MSE are implemented and verified on identical states in E00; full-study collection/training remains pending.
 
 - [ ] Corpus IDs, feature protocols, model hashes, source revision, environments, and hardware are frozen.
 

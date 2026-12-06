@@ -4,12 +4,64 @@ Working title: **Predicting Ranking Accuracy for Dynamic Surrogate Selection in 
 
 This folder contains the working manuscript structure and the experiment specification we will fill in together.
 
-- [Paper outline](outline.md): abstract, six main sections, results subsections, planned figures/tables, and placeholders for findings and references.
+- [Paper outline](outline.md): drafted abstract, introduction, methods, detailed setup/training protocol, full method/run matrix, verified pilot evidence, and experiment-by-experiment design and interpretation; remaining research results are marked explicitly.
 - [Experiment plan](experiments.md): research questions, common protocol, method matrix, E00–E12 experiment checklist, execution order, comparisons, measurements, dependencies, and paper placement.
 - [E00 status](e00_status.md): verified custom-PFN and shared-initialization evidence, the training-seed fix, measured costs, and remaining gates.
 
 The primary study covers the correctness pilot and E01–E07. Its proposed evaluation matrix contains 11,160 online runs. E08–E12 separately cover warm-up compatibility, optimizer seeds, context size, attention-head training, and a dimension extension.
 
-The common 100-evaluation warm-up is implemented and verified through policy contracts and six custom-PFN pilot runs. Real foundation execution and matched five-surrogate improvement controls remain E00 gates. Finish those correctness and cost checks before committing to the full matrix.
+Common initialization and both matched five-surrogate improvement controls passed their small custom-PFN correctness pilots. Real foundation execution, full context coverage, and representative resource checks remain E00 gates. Finish those checks before committing to the full matrix.
 
-These are draft planning documents, with no new experimental findings claimed. Raw results belong in `results/`, derived reports in `eval_results/`, and these compact planning documents remain outside the ignored artifact directories.
+The draft reports engineering evidence, with no claim of improved optimization performance. Raw results belong in `results/`, derived reports in `eval_results/`, and the manuscript remains outside ignored artifact directories.
+
+## Inputs needed before the full study
+
+- Provide the `landscape_analysis` repository URL/location and any private artifacts required by that source. This remains the missing implementation dependency for the planned feature paths.
+- Agree the boundary with the separate “Adaptive CMA-ES using meta-features” paper before allocating full runs to the overlapping feature-selector matrix.
+
+## Previous article and publication plan
+
+The previous article is [*PFN-Based Online Selection of Surrogate-Assisted CMA-ES Strategies*](https://ceur-ws.org/Vol-4323/paper5.pdf), by Vojtech Blaha, Vladyslav Furda, and Martin Holena, published in ITAT Workshops 2026, CEUR-WS 4323, pp. 67–79. It is now cited in the draft.
+
+The user confirmed IEEE CEC 2027 as the target for this fourth article. The collaboration message assigns the other three articles as follows; the proposed distinction below still needs agreement with the collaborators.
+
+| Article | Main question or role | Planned venue |
+|---|---|---|
+| Landscape analysis using TabPFN in BBOB | Landscape representations and the information captured by TabPFN-derived features | NeurIPS, proposed |
+| Adaptive CMA-ES using meta-features | Exact adaptation/selection scope to confirm; overlaps this work if it also selects surrogates from landscape features | GECCO, proposed |
+| TabPFN as a surrogate model in CMA-ES | Use TabPFN to approximate objective values inside optimization | NeurIPS, proposed |
+| Predicting ranking accuracy for surrogate selection | Compare ranking and improvement supervision under a fixed portfolio/control; custom PFN and planned feature-based TabPFN selectors | CEC 2027, confirmed target |
+
+The fourth article's central question is the prediction target. Its TabPFN component is a decision model that selects a surrogate, whereas the third article uses TabPFN as the objective surrogate itself. The nine extractor-by-metric variants remain in the approved experiment plan. Their placement and distinct claims relative to the second article should be agreed before the full matrix is launched.
+
+Verified conference dates, checked on 6 December 2026:
+
+| Venue | Official information | Relationship to the collaboration message |
+|---|---|---|
+| [GECCO 2027](https://gecco-2027.sigevo.org/Important%2BDates) | Abstract: 18 January; full paper: 25 January 2027 | The quoted 18 January is the abstract deadline |
+| [IEEE CEC 2027](https://ieeecec.org/2027/authors/call-for-papers) | Full paper: 28 February; short paper: 15 March 2027 | Keep the quoted 20 February as a proposed internal completion deadline; it is not the currently published full-paper deadline |
+| [NeurIPS 2027](https://neurips.cc/Conferences/FutureMeetings) | Official future-meeting information lists Europe; a 2027 submission deadline was not verified | May 2027 remains a planning assumption |
+
+CEC's [full-paper instructions](https://ieeecec.org/2027/initial-paper-submission-instructions) currently allow eight pages including figures, tables, and references. The working manuscript will need to be condensed after the primary results and figures are available.
+
+## Why the landscape source is needed
+
+`landscape_analysis` is an external Python project reused by the current CMA-ES implementation, not another experiment we must independently reproduce. It preserves the same feature definitions and preprocessing as the collaborator's landscape work.
+
+| Path | Imported component | Purpose |
+|---|---|---|
+| ELA feature extraction | `landscape_embeddings.embedders.ela._compute_feature_payload` | Convert the last 100 real observations into classical landscape meta-features |
+| DeepELA feature extraction | `landscape_embeddings.embedders.deepela.DeepELAMedium50DR10Embedder` | Apply the agreed DeepELA wrapper/preprocessing and official checkpoint |
+| Attention-head training | `landscape_embeddings.data.future_improvement.robust_objective_scale` and `FUTURE_IMPROVEMENT_CLASS_THRESHOLDS` | Construct the same normalized four-class auxiliary training target as the landscape project |
+
+The point/history custom PFN, fixed/simple policies, and matched improvement controls do not require this project. Attention token extraction and the pooling network are implemented in CMA-ES; the external helpers are needed when training its attention head. Once a compatible head is trained, attention inference does not import these target helpers. TabPFN pretrained weights and DeepELA checkpoints are separate model artifacts.
+
+We need the source URL or an existing installation path so the exact version and hashes can be recorded. Replacing these imports with independently chosen features or thresholds would change the experiment. No external landscape source was found in the checked local project or the remote MetaCentrum project/home directory.
+
+## MetaCentrum readiness
+
+Read-only checks on 6 December 2026 confirmed SSH login as `furdav` on `skirit.metacentrum.cz`, the project at `/storage/brno2/home/furdav/CMA-ES`, PBS client tools, Singularity, and `pytorch_env.sif`. The remote checkout reports commit `a9c0b58`, so it is behind the locally tested feature branches. Its host Python is 3.13.5; the existing container's Python is 3.10.13. A separate compatible Python 3.11 foundation environment is still needed.
+
+SSH and filesystem access are confirmed. Automated scheduler queries have not yet produced a usable queue snapshot, so current queue availability and account limits remain unverified. Per the user's instruction, ticket troubleshooting is deferred and is not a prerequisite for preparing the experiment environment and scripts. Scheduler status can be checked in the user's existing server session when job submission is needed.
+
+The public [GPU inventory](https://docs.metacentrum.cz/en/docs/computing/gpu-comput/clusters) lists suitable candidate hardware including A100, L40/L40S, and H100 nodes; inventory is not a reservation or proof of account-specific access. Existing job scripts already request CPU evaluation jobs and one-GPU training jobs. No jobs or remote project changes were made during these checks.

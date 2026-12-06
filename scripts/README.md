@@ -35,6 +35,27 @@ Foundation preflight checks Python 3.11, the versions in `requirements-tabpfn-v3
 
 Exit code 0 means the requested pilot paths passed; 1 means execution or artifact validation failed; 2 means foundation paths were requested but their prerequisites blocked them. Every completed attempt produces a report, including failed commands. The common initialization gate clears after the policy contracts and all six custom-PFN prefix audits pass with warm-up 100. Real foundation execution remains a separate gate. The overall status remains `partial` and `full_study_ready` remains false: matched improvement controls, full context coverage, and the representative resource sample are additional gates in the [paper experiment plan](../paper/experiments.md). Passing this plumbing pilot is not evidence of optimization quality or completion of all E00 gates.
 
+## Matched target pilot
+
+```bash
+python scripts/local/run_matched_controls_pilot.py --output-dir results/e00/my_matched_pilot
+```
+
+This separate E00 check collects joint ranking/improvement labels on f1/f8, D=5,
+instance 1, seed 42, population ten. Each function uses 200 trajectory evaluations
+and 950 separately counted auxiliary look-ahead evaluations. A fresh ranking-only
+f1 collection checks equality of all twenty recorded states. Ten one-batch models
+cover two held-out folds × (three ranking criteria, I_BCE, I_MSE). Their eligible
+state identities must match exactly. Each online run uses 100 shared initialization
+evaluations followed by twenty top-50% decisions, for exactly 200 true evaluations
+and no auxiliary labels. Separate experiment names prevent appended log mixing.
+
+The report records hashes, exact commands, training losses, record identities,
+accounting, and pure-CMA-ES prefix comparisons. Exit zero means this matched pilot
+passed; the overall research status remains partial. It does not exercise real
+TabPFN or clear full-context and representative-resource gates. Existing output
+directories are refused. Raw artifacts remain ignored by Git.
+
 ## Matched PFN evaluation
 
 The matched protocol uses BBOB dimension 5, functions 1–24, instances 1–15, CMA-ES seed 42, population size 10, and a budget of 1,000 true evaluations. Submit jobs from the repository root on the cluster:

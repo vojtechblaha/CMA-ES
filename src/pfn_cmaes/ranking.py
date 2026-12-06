@@ -6,8 +6,21 @@ import numpy as np
 from scipy.stats import kendalltau, rankdata, weightedtau
 from sklearn.metrics import ndcg_score
 
-PREDICTION_TARGETS = ("improvement", "ranking")
+MATCHED_IMPROVEMENT_TARGETS = ("improvement_bce", "improvement_mse")
+REGRESSION_TARGETS = ("ranking", "improvement_mse")
+PREDICTION_TARGETS = ("improvement", "ranking", *MATCHED_IMPROVEMENT_TARGETS)
 RANKING_METRICS = ("kendall", "weighted_kendall", "ndcg")
+MATCHED_CONTROL = {"class": "EvaluateTopFraction", "kwargs": {"fraction": 0.5}}
+MATCHED_UTILITY_PROTOCOL = "positive_lookahead_improvement_per_current_true_eval_v1"
+
+
+def improvement_losses(utilities: np.ndarray) -> np.ndarray:
+    """State-relative utility loss; equal utilities make every action optimal."""
+    utilities = np.asarray(utilities, dtype=float)
+    if utilities.ndim != 1 or not len(utilities) or not np.isfinite(utilities).all() or np.any(utilities < 0):
+        raise ValueError("Utilities must be a nonempty finite non-negative vector.")
+    spread = float(np.ptp(utilities))
+    return np.zeros_like(utilities) if spread == 0 else 1.0 - (utilities - utilities.min()) / spread
 
 
 def objective_ranks(values: np.ndarray) -> np.ndarray:
@@ -61,4 +74,6 @@ def checkpoint_filename(
     dimension: int, held_out_function_id: int, prediction_target: str = "improvement", ranking_metric: str = "kendall"
 ) -> str:
     suffix = f"_ranking_{ranking_metric}" if prediction_target == "ranking" else ""
+    if prediction_target in MATCHED_IMPROVEMENT_TARGETS:
+        suffix = f"_{prediction_target}"
     return f"decision_model_dim{dimension}_heldout_f{held_out_function_id}{suffix}.pt"
