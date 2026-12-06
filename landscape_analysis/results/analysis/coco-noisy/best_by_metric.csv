@@ -1,0 +1,17 @@
+﻿metric,optimization,best_value,dataset_variant,approach,dimension,ppd,classification_head,regression_head,use_cmaes_values,seed,probe_signature,n_holdouts
+ood_mean_cls_bal_acc,max,0.561861953219754,legacy-bbob-noisy,deepela_medium_50d_r10,5,20,mlp,mlp,False,42,6dcd1afc8650,30
+ood_mean_cls_acc,max,0.774888888888889,legacy-bbob-noisy,ela,5,100,extra_trees,extra_trees,True,42,a41dd5b34adc,30
+ood_mean_reg_nrmse,min,0.2374253787060976,legacy-bbob-noisy,tinytla_original,5,100,extra_trees,extra_trees,False,42,a41dd5b34adc,5
+id_mean_cls_bal_acc,max,0.7058361442779741,legacy-bbob-noisy,tabpfn_attention,5,20,mlp,mlp,True,42,6dcd1afc8650,30
+id_mean_cls_acc,max,0.8290421455938698,legacy-bbob-noisy,ela,5,100,random_forest,random_forest,True,42,a22f8ac3991f,30
+id_mean_reg_nrmse,min,0.3691859978346918,legacy-bbob-noisy,tabpfn_mean,5,50,rbf_svm,rbf_svm,True,42,276ab9ff28b9,30
+ood_group_bal_acc,max,0.4088888888888888,legacy-bbob-noisy,point_transformer_2022_supervised,5,20,mlp,mlp,False,42,6dcd1afc8650,30
+ood_group_acc,max,0.4688888888888888,legacy-bbob-noisy,point_transformer_2022_supervised,5,20,rbf_svm,rbf_svm,False,42,276ab9ff28b9,30
+id_group_bal_acc,max,0.6987228607918263,legacy-bbob-noisy,ela,5,50,random_forest,random_forest,True,42,a22f8ac3991f,30
+id_group_acc,max,0.7402298850574712,legacy-bbob-noisy,ela,5,20,random_forest,random_forest,False,42,a22f8ac3991f,30
+ood_future_cls_acc,max,0.8257777777777778,legacy-bbob-noisy,ela,5,100,extra_trees,extra_trees,True,42,a41dd5b34adc,30
+ood_future_reg_nrmse,min,0.2374253787060976,legacy-bbob-noisy,tinytla_original,5,100,extra_trees,extra_trees,False,42,a41dd5b34adc,5
+id_future_cls_acc,max,0.8190038314176245,legacy-bbob-noisy,ela,5,100,extra_trees,extra_trees,False,42,a41dd5b34adc,30
+id_future_reg_nrmse,min,0.3691859978346918,legacy-bbob-noisy,tabpfn_mean,5,50,rbf_svm,rbf_svm,True,42,276ab9ff28b9,30
+id_landscape_cls_acc,max,0.8474329501915709,legacy-bbob-noisy,ela,5,100,hist_gradient_boosting,hist_gradient_boosting,True,42,f9e25ea22fea,30
+ood_landscape_cls_acc,max,0.7600000000000001,legacy-bbob-noisy,tinytla_original,5,100,rbf_svm,rbf_svm,False,42,276ab9ff28b9,17
