@@ -2,6 +2,32 @@
 
 **Custom-PFN plumbing, shared initialization, and matched improvement controls are validated in small pilots; E00 remains partial.** Real foundation paths, full context coverage, and representative resource checks have not passed their launch gates.
 
+## MetaCentrum CPU pilot: staged, not queued
+
+On 6 December 2026, source commit `89f397d0cf0ca55f67e3143e76cc60f04f9e9cf1`
+was staged as a clean isolated clone under the remote project's
+`pilot_snapshots/`. The bounded job requests two CPU cores, 16 GB RAM, 10 GB
+scratch, and one hour. It reruns matched controls on f1/f8 and then E01 analysis,
+using a clean Python 3.10 container environment with CPU torch 2.5.1. It does not
+require `landscape_analysis`, pretrained foundation weights, or a GPU.
+
+Local validation passed 50 focused tests, Ruff, formatting, repository hooks,
+and Bash syntax checks. The scheduler rejected automated submission with
+authentication error 15010; no job ID was issued and no cluster result exists.
+Ticket troubleshooting remains deferred. The prepared manual submission command
+for the user's existing server terminal is:
+
+```bash
+python3 /storage/brno2/home/furdav/CMA-ES/results/cluster_pilots/cpu_89f397d_20261206/submit.py
+```
+
+The helper records the scheduler response in the adjacent `submission.json` and
+refuses duplicate submission after acceptance. Runtime logs and reports go to
+that same persistent directory. Inspect `job_status.json`, `matched/report.json`,
+and `e01/report.json` after execution; report presence alone does not establish
+success. Existing remote research data is preserved. Implementation and review:
+[PR #10](https://github.com/vojtechblaha/CMA-ES/pull/10).
+
 ## Matched improvement controls
 
 ```bash

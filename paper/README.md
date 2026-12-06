@@ -66,3 +66,8 @@ Read-only checks on 6 December 2026 confirmed SSH login as `furdav` on `skirit.m
 SSH and filesystem access are confirmed. Automated scheduler queries have not yet produced a usable queue snapshot, so current queue availability and account limits remain unverified. Per the user's instruction, ticket troubleshooting is deferred and is not a prerequisite for preparing the experiment environment and scripts. Scheduler status can be checked in the user's existing server session when job submission is needed.
 
 The public [GPU inventory](https://docs.metacentrum.cz/en/docs/computing/gpu-comput/clusters) lists suitable candidate hardware including A100, L40/L40S, and H100 nodes; inventory is not a reservation or proof of account-specific access. Existing job scripts already request CPU evaluation jobs and one-GPU training jobs. No jobs or remote project changes were made during these checks.
+
+Subsequently, a bounded CPU pilot was prepared in an isolated source snapshot
+and a fresh output directory; the existing checkout and results were preserved.
+Automated submission was rejected by the scheduler, so it is **staged, not queued**.
+See [E00 cluster status and the manual submission command](e00_status.md#metacentrum-cpu-pilot-staged-not-queued).
