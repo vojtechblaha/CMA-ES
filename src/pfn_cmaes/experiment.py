@@ -168,6 +168,7 @@ class PFNSurrogateExperiment:
                         candidate_x=candidate_x,
                         optimizer_state=optimizer_state_before,
                         generation_index=generation_index,
+                        run_metadata=run_meta,
                         state_metadata={"landscape_features": features} if extractor is not None else None,
                     )
                     if hasattr(chosen_bundle.surrogate, "set_optimizer_state"):

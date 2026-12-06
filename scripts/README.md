@@ -1,0 +1,89 @@
+# Research scripts
+
+Run commands from the repository root with the project environment activated. Data paths remain relative to that root.
+
+| Location | Purpose |
+|---|---|
+| `local/` | Result analysis, COCO instance verification, and paper figures |
+| `local/oracle/` | Held-out PFN oracle-agreement evaluation and summaries |
+| `remote/` | Cluster analysis wrappers |
+| `remote/pbs/jobs/` | Dataset generation, training, and evaluation job arrays |
+| `remote/pbs/jobs/eval_fixed_models/` | Original seven fixed-policy baselines |
+| `windows/` | Existing batch launchers for COCO graphs, tables, and TabPFN surrogate experiments |
+
+The main three-stage Windows pipeline remains at `pipelines.bat` in the repository root. The root modules `coco_eval_graph.py` and `coco_eval_table.py` remain in place because analysis scripts import or invoke them.
+
+## E00 pilot
+
+Run the small custom-PFN pilot with a fresh output directory:
+
+```bash
+python scripts/local/run_e00_pilot.py --output-dir results/e00/my_first_pilot
+```
+
+The launcher exercises BBOB f1 and f8 in dimension 5, instance 1, seed 42, population 10. It collects twenty generations/200 true evaluations per function, trains one batch per held-out function and ranking metric, and evaluates all six checkpoints with a 200-true-evaluation budget and a forty-generation cap. It repeats one training command in a fresh process and checks equal weights and loss for the same seed. CPU repeatability is exercised; cross-hardware or CUDA bitwise identity is not assumed. All three metrics reuse the same collection records. Evaluation experiment names are metric-specific, so their append-only logs cannot mix.
+
+The output directory must not already exist. It contains `report.json`, exact commands and combined stdout/stderr logs under `logs/`, datasets/checkpoints/evaluation logs under `artifacts/`, and isolated COCO observer data under `exdata/`. The report records environment versions, source and artifact hashes, held-out training-pool audits, finite training losses, rank/history/selection/budget checks, wall times, and native process peak RSS on Windows/Linux. A worker wrapper measures memory inside the interpreter executing the command, avoiding Windows virtual-environment launcher PIDs; its resource sidecars and actual argv are also saved. Peak RSS covers that interpreter, not an entire process tree; VRAM and per-generation latency are not measured here. Timed-out commands terminate their process group/tree and have no completed memory measurement.
+
+To also exercise the three real feature extractors in the documented foundation environment:
+
+```bash
+python scripts/local/run_e00_pilot.py --output-dir results/e00/foundation_pilot --include-foundation --landscape-project-dir landscape_analysis
+```
+
+Foundation preflight checks Python 3.11, the versions in `requirements-tabpfn-v3.txt`, pflacco 1.2.2, and the external landscape source tree. Weights are verified by actual fit/predict, not by preflight. No packages or weights are installed by the launcher. Each attention head is trained once per fold and reused across metrics. Small banks use fewer than 1,000 neighbors and report the actual count.
+
+Exit code 0 means the requested pilot paths passed; 1 means execution or artifact validation failed; 2 means foundation paths were requested but their prerequisites blocked them. Every completed attempt produces a report, including failed commands. The overall status remains `partial` and `full_study_ready` remains false: the shared policy warm-up, matched improvement controls, full context coverage, and representative resource sample are separate gates in the [paper experiment plan](../paper/experiments.md). Passing this plumbing pilot is not evidence of optimization quality or completion of all E00 gates.
+
+## Matched PFN evaluation
+
+The matched protocol uses BBOB dimension 5, functions 1–24, instances 1–15, CMA-ES seed 42, population size 10, and a budget of 1,000 true evaluations. Submit jobs from the repository root on the cluster:
+
+```bash
+qsub scripts/remote/pbs/jobs/eval_pfn_v1_matched.sh
+qsub scripts/remote/pbs/jobs/eval_round_robin_matched.sh
+qsub scripts/remote/pbs/jobs/eval_uniform_random_matched.sh
+```
+
+See [the dynamic-baseline instructions](remote/pbs/jobs/DYNAMIC_BASELINES.md) for seed mapping, expected outputs, and transfers. Job scripts use MetaCentrum paths; check `PROJECT_HOME` and container paths before submission.
+
+```bash
+python scripts/local/analyze_fixed_vs_pfn.py --help
+python scripts/local/analyze_dynamic_baselines.py --help
+python scripts/local/surrogate_usage_distribution.py --help
+python scripts/local/oracle/evaluate_pfn_oracle_agreement.py --help
+python scripts/local/oracle/summarize_oracle_agreement.py --help
+```
+
+The dynamic analysis defaults to ten selector seeds. For the existing nine-seed transfer, use:
+
+```bash
+python scripts/local/analyze_dynamic_baselines.py --expected-uniform-seeds 9 --out eval_results/dynamic_baselines_v1_matched_9seeds
+```
+
+For deterministic baselines while random-selector runs are pending, point `--baseline-root` at a directory containing `round_robin/` but no `uniform_random/seed_*` directories and pass `--expected-uniform-seeds 0`.
+
+## Paper figures
+
+These commands consume the existing matched-analysis CSVs and write PDF/PNG figures. Use `--help` to select other inputs or output directories.
+
+```bash
+python scripts/local/plot_pfn_v1_matched_paper_figures.py
+python scripts/local/plot_pfn_v1_matched_function_heatmap.py
+```
+
+## Windows launchers
+
+```powershell
+.\scripts\windows\pipeline-generate_graphs.bat
+.\scripts\windows\pipeline-generate_tables.bat
+.\scripts\windows\pipeline-tabpfn_cma_es.bat
+```
+
+The three batch files retain their existing experiment lists and budgets.
+
+## Local artifacts
+
+Keep raw runs and checkpoints in `results/`, derived reports in `eval_results/`, and presentation/workbook deliverables in `outputs/`. These directories are ignored and are not included in source-control commits. Existing local files are preserved when a generated snapshot is removed from the Git index. Store research data separately before deleting a checkout.
+
+`coco_cache/`, temporary renders in `tmp/`, Python/test/lint caches, and root `*.tar.gz` transfer archives are also ignored. Delete a transfer archive only after checking that its extracted files are complete and identical. The optional `landscape_analysis` source tree and foundation-model weights are required for the foundation experiments described in the main README.

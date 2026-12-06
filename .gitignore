@@ -3,6 +3,9 @@ __pycache__/
 *.py[cod]
 *.pyo
 *.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
 dist/
 build/
 
@@ -21,6 +24,18 @@ env/
 # COCO / cocopp outputs
 exdata/
 ppdata/
+/exdata-meta/
+/results/
+/eval_results/
+/coco_cache/
+/coco_plots*/
+/coco_tables*/
+
+# Local research artifacts and transfer bundles
+/outputs/
+/tmp/
+/*.tar.gz
+node_modules/
 
 # Jupyter
 .ipynb_checkpoints/
