@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cma-landscape-embeddings"
+version = "0.6.5"
+description = "Benchmark landscape embeddings on CMA-ES trajectories over noiseless/noisy COCO BBOB and controlled synthetic landscapes."
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+# Keep the package metadata intentionally light.  Runtime stacks are selected
+# explicitly from requirements-ela.txt / requirements-deepela.txt /
+# requirements-tabpfn.txt because some optional methods have incompatible pins.
+dependencies = [
+  "numpy>=1.24.3,<2",
+  "pandas>=2.0,<3",
+  "tqdm>=4.66,<5",
+]
+
+[project.optional-dependencies]
+collect = ["cma>=4.0", "coco-experiment>=2.8"]
+ela = [
+  "scipy~=1.10.1",
+  "scikit-learn~=1.2.2",
+  "SALib==1.4.7",
+  "pandas>=1.2.1,<2.1.0",
+  "pflacco==1.2.2",
+]
+torch = ["scipy>=1.11.1,<1.15", "scikit-learn>=1.2,<1.7", "torch>=2.11,<2.15"]
+tabpfn = [
+  "scipy>=1.11.1,<1.15",
+  "scikit-learn>=1.2,<1.7",
+  "torch>=2.11,<2.15",
+  "tabpfn==2.2.1",
+]
+topology = ["ripser>=0.6,<0.7"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
