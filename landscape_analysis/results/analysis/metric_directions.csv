@@ -1,0 +1,17 @@
+metric,better
+ood_mean_cls_bal_acc,max
+ood_mean_cls_acc,max
+ood_mean_reg_nrmse,min
+id_mean_cls_bal_acc,max
+id_mean_cls_acc,max
+id_mean_reg_nrmse,min
+ood_group_bal_acc,max
+ood_group_acc,max
+id_group_bal_acc,max
+id_group_acc,max
+ood_future_cls_acc,max
+ood_future_reg_nrmse,min
+id_future_cls_acc,max
+id_future_reg_nrmse,min
+id_landscape_cls_acc,max
+ood_landscape_cls_acc,max

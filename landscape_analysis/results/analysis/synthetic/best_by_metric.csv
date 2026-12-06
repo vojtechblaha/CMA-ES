@@ -1,0 +1,9 @@
+﻿metric,optimization,best_value,dataset_variant,approach,dimension,ppd,classification_head,regression_head,use_cmaes_values,seed,probe_signature,n_holdouts
+ood_mean_cls_bal_acc,max,0.806500253679003,none,tabpfn_mean,5,100,ridge,ridge,False,42,7425d3294adc,200
+ood_mean_cls_acc,max,0.8329124579124578,none,tabpfn_mean,5,100,rbf_svm,rbf_svm,False,42,276ab9ff28b9,198
+ood_mean_reg_nrmse,min,0.6412827061528765,none,ela,5,100,extra_trees,extra_trees,False,42,a41dd5b34adc,200
+id_mean_cls_bal_acc,max,0.8575991478934313,none,tabpfn_attention,5,100,rbf_svm,rbf_svm,False,42,276ab9ff28b9,200
+id_mean_cls_acc,max,0.8840808207705193,none,tabpfn_attention,5,100,extra_trees,extra_trees,False,42,a41dd5b34adc,200
+id_mean_reg_nrmse,min,0.6701919690576625,none,ela,5,100,extra_trees,extra_trees,False,42,a41dd5b34adc,200
+id_landscape_cls_acc,max,0.8840808207705193,none,tabpfn_attention,5,100,extra_trees,extra_trees,False,42,a41dd5b34adc,200
+ood_landscape_cls_acc,max,0.8329124579124578,none,tabpfn_mean,5,100,rbf_svm,rbf_svm,False,42,276ab9ff28b9,198

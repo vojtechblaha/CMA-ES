@@ -1,0 +1,17 @@
+﻿metric,optimization,best_value,dataset_variant,approach,dimension,ppd,classification_head,regression_head,use_cmaes_values,seed,probe_signature,n_holdouts
+ood_mean_cls_bal_acc,max,0.5423238624510531,none,tabpfn_attention,5,100,mlp,mlp,True,42,6dcd1afc8650,24
+ood_mean_cls_acc,max,0.7374999999999999,none,ela_scaled,5,100,hist_gradient_boosting,hist_gradient_boosting,True,42,f9e25ea22fea,24
+ood_mean_reg_nrmse,min,0.6098915440553572,none,deepela_large_50d_r1,5,50,rbf_svm,rbf_svm,False,42,276ab9ff28b9,23
+id_mean_cls_bal_acc,max,0.7339183955087641,none,tabpfn_mean,5,100,mlp,mlp,True,42,6dcd1afc8650,24
+id_mean_cls_acc,max,0.871135265700483,none,ela,5,100,extra_trees,extra_trees,False,42,a41dd5b34adc,24
+id_mean_reg_nrmse,min,0.6926973663055439,none,deepela_large_50d_r10,5,10,extra_trees,extra_trees,False,42,a41dd5b34adc,24
+ood_group_bal_acc,max,0.5186666666666666,none,tabpfn_attention_v2,5,100,mlp,mlp,True,42,6dcd1afc8650,24
+ood_group_acc,max,0.5166666666666666,none,tabpfn_attention_v2,5,100,mlp,mlp,True,42,6dcd1afc8650,24
+id_group_bal_acc,max,0.9553623188405798,none,ela,5,100,extra_trees,extra_trees,True,42,a41dd5b34adc,24
+id_group_acc,max,0.9535024154589372,none,ela,5,100,extra_trees,extra_trees,True,42,a41dd5b34adc,24
+ood_future_cls_acc,max,0.7666666666666666,none,ela_scaled,5,100,hist_gradient_boosting,hist_gradient_boosting,False,42,f9e25ea22fea,24
+ood_future_reg_nrmse,min,0.6098915440553572,none,deepela_large_50d_r1,5,50,rbf_svm,rbf_svm,False,42,276ab9ff28b9,23
+id_future_cls_acc,max,0.8026570048309178,none,ela_scaled,5,100,random_forest,random_forest,False,42,a22f8ac3991f,24
+id_future_reg_nrmse,min,0.6926973663055439,none,deepela_large_50d_r10,5,10,extra_trees,extra_trees,False,42,a41dd5b34adc,24
+id_landscape_cls_acc,max,0.9555555555555556,none,ela,5,100,hist_gradient_boosting,hist_gradient_boosting,False,42,f9e25ea22fea,24
+ood_landscape_cls_acc,max,0.7383333333333333,none,ela,5,5,hist_gradient_boosting,hist_gradient_boosting,False,42,f9e25ea22fea,24

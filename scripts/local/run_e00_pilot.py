@@ -278,6 +278,7 @@ class Pilot:
             "OMP_NUM_THREADS": "1",
             "MKL_NUM_THREADS": "1",
             "PYTHONUTF8": "1",
+            "TABPFN_NO_BROWSER": "1",
             "PYTHONPATH": os.pathsep.join([str(REPO_ROOT), str(REPO_ROOT / "src"), os.environ.get("PYTHONPATH", "")]),
         }
         start = time.monotonic()

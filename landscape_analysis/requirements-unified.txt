@@ -1,0 +1,23 @@
+# Unified runtime for dataset generation + every benchmark approach.
+# IMPORTANT: pflacco==1.2.2 is installed separately with --no-deps by the platform
+# installers because its 2023 metadata pins scipy~=1.10.1 / sklearn~=1.2.2.
+# The project smoke-tests the maintained runtime combination below instead.
+numpy==1.24.3
+scipy==1.14.1
+pandas==2.0.3
+scikit-learn==1.6.1
+joblib>=1.4,<2
+threadpoolctl>=3.1,<4
+tqdm>=4.66,<5
+cma>=4.0
+coco-experiment>=2.8
+SALib==1.4.7
+pyDOE==0.3.8
+numdifftools>=0.9.41,<0.10
+multiprocess>=0.70.15
+ripser>=0.6,<0.7
+tabpfn==2.2.1
+# DeepELA upstream runtime dependencies not already guaranteed above
+lightning>=2.2,<3
+glob2>=0.7
+pytest>=8,<10

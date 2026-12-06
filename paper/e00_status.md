@@ -2,6 +2,42 @@
 
 **Custom-PFN plumbing, shared initialization, and matched improvement controls are validated in small pilots; E00 remains partial.** Real foundation paths, full context coverage, and representative resource checks have not passed their launch gates.
 
+## Published landscape source and local extractor probe
+
+On 6 December 2026, upstream main at `888f4064898fb9f1617872477d38aedcccaccf6b`
+was merged on `furdav/foundation-extractor-pilot`. The source dependency is present.
+A separate local environment at `tmp/foundation-venv` uses Python 3.11.15 and the
+pinned V3 requirements (TabPFN 9.2.0, torch 2.5.1, pflacco 1.2.2); dependency
+preflight reports zero blockers. The existing custom-PFN environment is preserved.
+
+The official DeepELA extension installed at pinned revision
+`c0368677461f96a17536111ee947bf111e8b8425`. Its installer now supports commit
+hashes, pins that revision by default, and records the installed revision.
+
+| Check | Result |
+|---|---|
+| Actual ELA extraction, 100 synthetic D=5 observations | 55 of 55 features finite |
+| Actual DeepELA medium-50D/R10 extraction on those observations | 24 of 24 features finite |
+| Attention target helpers from published source | Imported; scale and thresholds computed |
+| Existing foundation smoke commands | ELA f1 collection completed 13 generations/130 true evaluations; ELA no-op training passed; first V3 prediction stopped at license acceptance |
+| Focused contracts in the new runtime | Initial 37 passed; after browser guard, all 24 E00 tests passed, including the new guard check |
+| Real V3 predictions / attention tokens and training | Not passed; requires locally configured Prior Labs V3 access |
+
+The first model request launched the library's browser login and then failed in
+its Windows noninteractive input handler. No V3 result was obtained. Automated
+E00 commands and the opt-in foundation test now force `TABPFN_NO_BROWSER=1` so
+missing access produces a visible error without browser login. License acceptance
+is a user action; no credentials belong in the repository or experiment logs.
+
+Ignored local evidence: `tmp/foundation-extractors-20261206.json` (package versions,
+feature counts and implementation fingerprints), its reproducible probe
+`tmp/probe_foundation_extractors.py`, and command logs under
+`tmp/foundation-smoke-20261206a/test_readme_foundation_command0/`. These are
+engineering checks, not optimization-performance evidence. Resume the real-model
+smoke test in a fresh output directory after access is configured, then run the
+larger f1/f8 E00 foundation pilot. The prepared cluster CPU job is separate and
+remains pinned to its earlier source snapshot.
+
 ## MetaCentrum CPU pilot: staged, not queued
 
 On 6 December 2026, source commit `89f397d0cf0ca55f67e3143e76cc60f04f9e9cf1`
@@ -122,7 +158,7 @@ A regression test failed before the fix and passed afterward: equal training see
 
 ## Remaining E00 gates
 
-- Prepare the external `landscape_analysis` source tree and documented Python 3.11 foundation runtime. Current preflight reports sixteen missing-package/version/source mismatches, including absent pflacco and TabPFN 8.0.3 versus the tested 9.2.0. Actual V3 weights and all three extractors remain unexercised.
+- The landscape source and isolated Python 3.11/V3 runtime are now present; dependency preflight passes there. Configure local V3 license access, then finish actual predictions, attention training, and the complete foundation pilot. Earlier preflight failures describe the old custom-PFN environment.
 - Exercise full-study context coverage and the representative f1/f8/f12/f15/f21 resource sample before freezing the study protocol or estimating the full matrix.
 
 The next implementation task is `furdav/tabpfn-pilot`: prepare an isolated Python 3.11 foundation environment and the external landscape source, then exercise actual V3 weights and all three extractors. Full-context coverage and the representative resource sample follow before the primary protocol is frozen. See the [experiment plan](experiments.md#e00-correctness-and-cost-pilot) for the complete gate definition.
