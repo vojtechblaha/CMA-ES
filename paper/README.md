@@ -4,7 +4,7 @@ Working title: **Predicting Ranking Accuracy for Dynamic Surrogate Selection in 
 
 This folder contains the working manuscript structure and the experiment specification we will fill in together.
 
-- [Paper outline](outline.md): drafted abstract, introduction, methods, setup, engineering evidence, results map, and verified background references; remaining research results are marked explicitly.
+- [Paper outline](outline.md): drafted abstract, introduction, methods, detailed setup/training protocol, full method/run matrix, verified pilot evidence, and experiment-by-experiment design and interpretation; remaining research results are marked explicitly.
 - [Experiment plan](experiments.md): research questions, common protocol, method matrix, E00–E12 experiment checklist, execution order, comparisons, measurements, dependencies, and paper placement.
 - [E00 status](e00_status.md): verified custom-PFN and shared-initialization evidence, the training-seed fix, measured costs, and remaining gates.
 

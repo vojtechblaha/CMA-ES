@@ -16,7 +16,17 @@ CMA-ES adapts its sampling distribution through comparisons among candidate solu
 
 Our earlier study, [Blaha, Furda, and Holena (2026)](https://ceur-ws.org/Vol-4323/paper5.pdf), selected seven surrogate/evolution-control bundles using counterfactual improvement supervision. It reported early-budget advantages over state-free switching, while the strongest fixed policies remained better overall and at later budgets. The present study asks whether ranking accuracy provides a more useful decision signal. It fixes a five-surrogate portfolio and applies the same evolution control throughout. Comparing only with the earlier seven-bundle configuration would change several factors simultaneously, motivating matched improvement controls.
 
-The research questions concern the prediction target, ranking criterion, foundation-selector competitiveness, and value of adaptive selection over fixed/simple policies. Selection regret, action frequencies, and computational overhead provide a fifth, explanatory question. Claims of a better selector require completed optimization experiments.
+The study separates five research questions so that each comparison supports a specific claim.
+
+| Question | Controlled comparison | Experiments |
+|---|---|---|
+| RQ1 Does the prediction target matter? | Ranking loss versus improvement utility with the same regression architecture, states, portfolio, and control | E04, interpreted with E06 |
+| RQ2 Which ranking criterion is useful? | Kendall, weighted Kendall, and NDCG within each selector family | E03 and E05 |
+| RQ3 Can a feature-based TabPFN selector replace the custom PFN effectively? | Complete selector pipelines under the same optimization protocol | E05 and E07 |
+| RQ4 Does adaptive selection add value? | Learned policies versus every fixed surrogate, uniform random, round robin, and pure CMA-ES | E02–E05 |
+| RQ5 What explains the observed behavior and cost? | Selection regret, ties, action frequencies, mixed-value rankings, and complete runtime | E01, E06, and E07 |
+
+Better offline prediction supports a prediction-quality claim. A claim of improved optimization requires better fixed-budget optimization outcomes in the corresponding online experiment.
 
 To complete: an E01-supported motivating example and final contributions supported by E03–E07. The previous article supplies historical context; its results are not a controlled comparison of prediction targets.
 
@@ -98,23 +108,87 @@ Training and deployment, separately for each held-out function:
 
 ### 4.1 Benchmark and splits
 
-The planned primary study uses noiseless BBOB f1–f24 in dimension five through [COCO](https://arxiv.org/abs/1603.08785). Collection uses instances 1–20, up to 1,000 generations or 10,000 true trajectory evaluations. Evaluation uses instances 1–15 and a 1,000-true-evaluation budget. Population size is ten, initial mean zero, initial sigma two, and optimizer seed 42. Each of 24 leave-one-function-out folds excludes the evaluated function across dimensions, instances, and seeds from learned components and retrieval.
+The primary study is planned on noiseless BBOB f1–f24 in dimension five through [COCO](https://arxiv.org/abs/1603.08785). The following settings define the working protocol; the full matrix starts after the remaining E00 gates pass.
+
+| Setting | Primary-study specification |
+|---|---|
+| Functions and dimension | f1–f24, D=5 |
+| Collection instances | 1–20 for every function; 480 trajectories |
+| Collection limits | At most 1,000 generations or 10,000 true trajectory evaluations per run; auxiliary labels counted separately |
+| Evaluation instances | 1–15 for every function; 360 runs per method/selector-seed variant |
+| Evaluation limits | At most 10,000 generations or 1,000 true evaluations per run |
+| CMA-ES initialization | Mean zero, sigma 2, population ten, optimizer seed 42 |
+| Shared online initialization | First 100 true evaluations use pure CMA-ES and count inside the 1,000 budget |
+| Subsequent evolution control | Top fraction 0.5; five true evaluations per ten-candidate population |
+| Reported budgets | 50, 100, 200, 500, and 1,000 true evaluations |
+| Primary endpoint | Function-balanced target-hit ratio at 1,000 true evaluations |
+| Data split | 24 leave-one-function-out folds |
+| Training and feature seeds | 42; separate from optimizer and random-selector seeds |
+| Uniform-random selector seeds | 1000–1009; optimizer seed stays 42 |
+
+A surrogate-assisted run that reaches the complete 1,000-evaluation budget has ten initialization generations followed by 180 five-evaluation decisions, or 190 generations in total. Pure CMA-ES evaluates all ten candidates throughout and would use 100 generations at the same budget. These counts assume no earlier optimizer stopping. Budgets 50 and 100 measure shared initialization, so they cannot demonstrate differences between selectors under this protocol.
+
+For fold f, every record from function f is excluded from selector training, attention-head training, fitted preprocessing, and retrieval, regardless of instance, seed, or dimension. Evaluation uses that fold's checkpoint and eligible context bank. Different BBOB instances do not replace the held-out-function exclusion. The study measures transfer within BBOB; it is not an out-of-distribution benchmark-family test.
+
+The joint corpus provides the same eligible raw states for all five custom target/formulation variants. Initial records with empty history are excluded. Feature-based contexts require 100 preceding true observations; attention-head training additionally requires its complete future-label horizon. Consequently, the custom-versus-TabPFN comparison concerns complete pipelines with different input representations and eligible training subsets. E06 uses their common eligible state subset when comparing decisions directly.
 
 ### 4.2 Compared methods
 
-The primary matrix includes pure CMA-ES; all five fixed surrogates; round robin; uniform random with selector seeds 1000–1009; I_BCE and I_MSE; three custom ranking selectors; and nine TabPFN extractor-by-metric selectors. This gives 31 method/selector-seed variants and 11,160 planned online runs. Five custom target/formulation variants require 120 fold checkpoints. Uniform-random seeds are averaged as repetitions of one policy. Historical seven-bundle results do not replace the matched target comparison.
+The complete planned matrix is below. Every surrogate policy uses the same ordered five-model portfolio and top-50% control after initialization. The pure-CMA-ES reference evaluates the complete population instead.
+
+| Method IDs | Variants | What changes | Online runs |
+|---|---:|---|---:|
+| CMAES | 1 | No surrogate substitution | 360 |
+| FIX_LL, FIX_LQ, FIX_GP, FIX_RF, FIX_SVM | 5 | Surrogate identity held fixed | 1,800 |
+| RR | 1 | Cycle through the ordered portfolio | 360 |
+| UR | 10 | Uniform selection with ten independent selector seeds | 3,600 |
+| I_BCE | 1 | Matched improvement utility with the previous BCE formulation | 360 |
+| I_MSE | 1 | Matched improvement utility converted to a regression loss | 360 |
+| R_K, R_WK, R_NDCG | 3 | Custom PFN; change only ranking criterion | 1,080 |
+| T_ELA_K, T_ELA_WK, T_ELA_NDCG | 3 | TabPFN with ELA; all criteria | 1,080 |
+| T_DEEP_K, T_DEEP_WK, T_DEEP_NDCG | 3 | TabPFN with DeepELA; all criteria | 1,080 |
+| T_ATTN_K, T_ATTN_WK, T_ATTN_NDCG | 3 | TabPFN with learned attention features; all criteria | 1,080 |
+| **Total** | **31** | Primary evaluation matrix | **11,160** |
+
+Uniform-random seeds are repetitions of one method, not ten independent algorithms. Round robin and random selection retain absolute generation indexing, so their first decision follows generation index ten in the shared-initialization protocol. The old seven-bundle article remains historical context; its changing portfolio/control combinations cannot isolate the target effect.
+
+Custom training requires 120 checkpoints: 24 folds × (three ranking criteria, I_BCE, I_MSE). Attention requires 24 learned heads, each reused across the three ranking criteria. ELA and DeepELA do not train a new supervised pooling head. All TabPFN foundation parameters remain frozen; regression contexts are constructed during inference.
 
 ### 4.3 Metrics and statistical analysis
 
-The planned primary endpoint is function-balanced target-hit ratio at 1,000 true evaluations, using 51 target precisions from 1e2 to 1e−8. Secondary curves report budgets 50, 100, 200, 500, and 1,000; the first two primarily check initialization. Average instance outcomes within functions and preserve method pairing in function-level or hierarchical bootstrap intervals. Generations are dependent observations, not independent replicates.
+Let g_m,f,i(B) be the best truly observed objective value minus the known optimum for method m, function f, and instance i by budget B. For target precisions tau_k = 10^(2 − 0.2k), k=0,…,50, define the run's target-hit ratio as the fraction of targets satisfying g_m,f,i(B) ≤ tau_k. Average the fifteen instance ratios within each function, then average the twenty-four function values. Higher values are better. This follows the target grid already used by the repository's [COCO analysis](../coco_eval_table.py).
 
-Primary contrasts are matched improvement regression against each ranking criterion, custom PFN against each corresponding foundation configuration, and learned policies against fixed/simple references. Report the full comparison family, effect sizes, uncertainty, failures, and all three criteria. E06 adds tie-aware oracle membership, selection regret, and action use; E07 measures complete overhead. Freeze statistical procedures before examining full-study outcomes.
+The primary endpoint is this score at B=1,000. Secondary outputs are the complete budget curves and the mean of the five declared budget scores. Uniform-random results first average its ten selector seeds within each function/instance. Results are also broken down by function and the existing BBOB groups: separable f1–f5, low/moderate conditioning f6–f9, ill-conditioned unimodal f10–f14, multimodal with global structure f15–f19, and multimodal with weak global structure f20–f24.
 
-### 4.4 Reproducibility
+Primary contrasts are I_MSE against each custom ranking target, custom PFN against each corresponding TabPFN extractor/criterion, and learned policies against every fixed/simple reference. Preserve method pairing when estimating function-level or hierarchical bootstrap intervals. Functions are the main unit of generalization; successive generations, instances, and selector seeds must not be presented as independent functions. Confidence level, resampling count, and any multiplicity-controlled significance tests remain items to freeze before examining full-study outcomes.
 
-Each run retains source, environment, corpus and checkpoint hashes, exact commands, function/instance/seed identity, failure status, and resource sidecars. Collection, training, optimizer, feature, and selector seeds have distinct roles. Append-only JSONL outputs require fresh destinations. The trainer seeds PyTorch initialization and dropout; equal CPU seeds reproduced weights in separate processes.
+For a held-out labeled state with true ranking losses L_j, define selection regret as L_selected − min_j L_j. Oracle membership is tie-aware: any action in the minimum-loss set counts as optimal. Report ranking-loss MAE/MSE only for models trained to predict that loss. Improvement selectors are compared through their selected actions, not by interpreting their utility outputs as ranking-loss estimates. Keep each ranking criterion's diagnostics separate because the three loss scales have different meanings.
 
-The verified shared-initialization pilot used commit `00fddc3`, Python 3.10.11 and PyTorch 2.11.0 on CPU. Raw local evidence is in `results/e00/shared_warmup_verified/report.json`; compact evidence is retained in [E00 status](e00_status.md). Foundation preflight still reports sixteen version/package/source mismatches. Final hardware descriptions, V3 checkpoint fingerprints, frozen environments, and release artifact locations remain to be supplied.
+Missing or failed runs are identified and rerun or reported as incomplete; they are neither silently dropped nor assigned artificial zero scores. Early stopping is recorded separately from execution failure. Report the entire declared comparison family, all three criteria, and every foundation cell, including null or unfavorable results. A best-fixed envelope selected after observing test outcomes is descriptive rather than a deployable baseline.
+
+### 4.4 Training and data protocol
+
+The following configuration is planned for all five custom formulations. The small pilots used the same hidden width but only one batch per model; they did not exercise the full training budget.
+
+| Component | Primary-study configuration |
+|---|---|
+| Backbone | Existing set-conditioned PFN; hidden width 128, eight heads |
+| Layers | Four context layers, two candidate layers, two action layers |
+| Feed-forward and regularization | Multiplier four, GELU, dropout 0.1, type embeddings |
+| History representation | At most 128 observations; normalized objective targets, ranks, recency, and optimizer descriptors |
+| Optimizer | Adam; learning rate 0.001, weight decay 0.00001 |
+| Training budget | 25 epochs, batch size 32, at most 10,000 batches per epoch |
+| Streaming | Shuffle buffer 10,000; training seed 42 |
+| Ranking and I_MSE output/loss | Sigmoid outputs with MSE; exact minimum selection |
+| I_BCE output/loss | BCE with logits; positive margin 0.10 of utility spread, class weight 1; legacy selection rule |
+| TabPFN selector | Explicit V3 weights, two estimators, context size 1,000; frozen foundation weights |
+| Landscape representations | ELA, DeepELA medium 50D r10, and 64 attention features; feature seed 42 |
+
+Save ranking labels once per raw state, then derive each criterion during training. Joint improvement labels use the same states. Under the collection caps, 480 trajectories would contain at most 480,000 records and 4,800,000 true trajectory evaluations. Excluding one initial record per trajectory leaves at most 479,520 utility-labeled states; at 50 additional calls per state, their auxiliary labeling costs at most 23,976,000 true evaluations. These are configuration-derived upper bounds, not completed collection counts or runtime estimates. Feature corpora, reference runs, and optional experiments are additional costs.
+
+Corpora are versioned using run/generation identity, source revision, control metadata, feature protocol, and file hashes. All custom formulations must agree on eligible-state identities within a fold. The learned attention head is fitted without the held-out function and reused across criteria; context and query features must use the matching head and protocol. A full-study context must contain 1,000 eligible neighbors. Small-bank pilot success does not satisfy this coverage requirement.
+
+Collection is fully true-evaluated, but surrogate fitting can consume the ambient optimizer random stream. The auxiliary utility computation is verified not to change the corresponding ranking-only collection trajectory. Independent pure-CMA-ES runs therefore provide the online initialization reference; collection itself is not used as that reference.
 
 ### 4.5 Correctness pilot
 
@@ -126,7 +200,33 @@ A subsequent matched-controls pilot trained and evaluated all five custom formul
 
 Each joint collection used 200 trajectory evaluations plus 950 separately counted auxiliary evaluations (19 eligible states × five actions × ten look-ahead points). The complete matched pilot took 304.02 seconds including startup, contracts, reference collection, and training, with 391.9 MiB maximum executing-worker RSS outside contracts and 160.26 MiB output. This remains a one-batch correctness pilot. It supplies no statistically supported ranking-versus-improvement performance conclusion. Evidence is retained in `results/e00/matched_controls_verified/report.json` and summarized in [E00 status](e00_status.md).
 
+| Component | Current evidence | Next required work |
+|---|---|---|
+| Custom ranking pipeline | All three criteria passed collection, training, and online checks on f1/f8 | Full corpus and benchmark runs |
+| Common initialization | Exact objective-input equality in policy contracts; all pilot initialization states/incumbents match independent references | Retain checks in full-run manifests |
+| Matched improvement controls | I_BCE and I_MSE passed; all five formulations share 19 eligible states per pilot fold | Full matched corpus and study training |
+| Auxiliary evaluation isolation | Joint f1 states equal ranking-only states; feature windows and RNG restoration tested, including objective failure | Retain separate offline cost totals |
+| Foundation paths | Implementation and generic feature contracts exist | Actual V3 weights and all three extractors must pass real fit/predict |
+| Context coverage | Retrieval exclusion/count contracts tested | Demonstrate 1,000 eligible contexts for every full-study case |
+| Resource sample | Two-function CPU plumbing costs measured | Representative f1/f8/f12/f15/f21 sample on intended hardware |
+
+The recorded shared-initialization source revision is `00fddc3`; the matched-controls source revision is `9d864b3`. They are separate attempts with different scopes and command counts. Their timings must not be interpreted as a speed comparison between prediction targets.
+
+### 4.6 Execution environment and reproducibility
+
+The verified local pilots ran on CPU with Python 3.10.11 and PyTorch 2.11.0. MetaCentrum SSH access, the remote project, PBS client tools, Singularity, and an existing research container have been checked. That container uses Python 3.10.13; the planned foundation environment requires a separate compatible Python 3.11 setup and the versions recorded in [requirements-tabpfn-v3.txt](../requirements-tabpfn-v3.txt). Final training/evaluation node models, RAM/VRAM, package lock, and foundation checkpoint fingerprints will be recorded with the full runs. Current pilot memory figures cover the executing worker, excluding the coordinator and separate descendants; VRAM and per-generation latency were not measured.
+
+The external `landscape_analysis` source is still awaited from the collaborator. It supplies the existing ELA/DeepELA implementations and the attention head's auxiliary-label helpers. This dependency affects the real foundation pilot; the custom selector and matched-target paths are already verified. Exact source versions and feature hashes are needed to reproduce the intended representations.
+
+Each run manifest retains method/formulation, criterion, function, instance, dimension, optimizer/training/feature/selector seeds, source and environment identity, corpus and model hashes, exact command, start/end times, stopping reason, output paths, and true/auxiliary evaluation totals. Use fresh run destinations because JSONL logs append. Preserve failed attempts and distinguish retries from independent runs. Dataset/control, checkpoint/formulation, and feature-protocol mismatches must fail visibly.
+
+Training seeds initialize the PyTorch RNG as well as the streaming shuffle. The shared-initialization pilot reproduced one model's CPU weights and loss in a fresh process. This demonstrates that repeat on the tested CPU environment, not bitwise equivalence across CUDA versions or hardware. Archive model/checkpoint files rather than relying on regeneration alone.
+
+Raw artifacts stay under `results/`, derived analyses under `eval_results/`, and compact specifications/manifests with the source. The [E00 launchers](../scripts/README.md#e00-pilot) and [matched-controls launcher](../scripts/README.md#matched-target-pilot) retain exact commands and resource sidecars. Cost instrumentation must accompany the main runs so E07 can reuse them.
+
 ## 5 Results and discussion
+
+Only E00 correctness evidence is currently available. The following subsections specify the planned experiments and the result each will supply. Execute E00 → version/freeze corpora → E01 → E02/E03 → E04 → E05 → E06 → E07. E06 diagnostics can begin as models finish; E07 instrumentation starts with E00 rather than being added after the study.
 
 | Manuscript subsection | Evidence | Planned output | Question to answer |
 |---|---|---|---|
@@ -138,7 +238,65 @@ Each joint collection used 200 trajectory evaluations plus 950 separately counte
 | 5.6 Computational cost and practical tradeoffs | E07 | Table 5 objective usage, wall time, memory, and storage | Are gains worth the computational cost? |
 | 5.7 Robustness and limitations | E08 through E12 when run | Compact sensitivity result; full results in supplement | Does the conclusion depend on warm-up, seeds, context, representation training, or dimension? |
 
-E01–E12 findings remain open. Each subsection will report observations with uncertainty, the matched comparison, supported interpretation, and limitations. The study must examine deployment-state shift from collection trajectories, sensitivity to seeds, and the mixed-value ranking rule before assigning a mechanism to performance differences.
+### 5.1 Portfolio opportunity — E01
+
+Analyze the five true surrogate losses on fully labeled held-out collection states, separately for Kendall, weighted Kendall, and NDCG. Record oracle-best sets, tie frequency, the loss gap between the best action and uniform selection, and how the best action varies by function group and search stage. Compare with a fixed action selected using non-held-out data only. Aggregate within functions before averaging functions.
+
+Figure 2 will show best-surrogate frequencies and ranking-regret headroom, with complete per-function tables in the supplement. This establishes whether there is an opportunity for useful state-dependent selection. It cannot establish that a learned policy exploits that opportunity or improves optimization. The offline oracle is a diagnostic, not an executable online baseline. E01 adds no optimizer runs. **Status:** planned; full ranking corpus required.
+
+### 5.2 Baselines and custom ranking selectors — E02 and E03
+
+E02 produces the common reference rows: pure CMA-ES, all five fixed surrogate policies, round robin, and ten uniform-random selector seeds. Its seventeen variants require 6,120 online runs. Hold portfolio, initialization, control, instances, optimizer seed, and budget fixed. Report every fixed policy rather than choosing a winner after looking at test results.
+
+E03 trains R_K, R_WK, and R_NDCG with the same backbone, data states, training seed, and training budget. Only the ranking criterion changes. It requires 72 checkpoints and 1,080 online runs. Figure 3 and Table 3 will compare the three learned policies with the E02 references at all declared budgets, with the primary contrast at 1,000 evaluations. Include per-function differences and uncertainty.
+
+This comparison answers whether custom ranking-based selection improves optimization and whether its criterion matters. It does not follow from lower offline ranking error alone. Report all three criteria even if none improves on the strongest fixed policy. **Status:** the three custom paths passed E00; primary E02/E03 runs remain planned.
+
+### 5.3 Prediction target under matched conditions — E04
+
+Train I_BCE and I_MSE on the same recorded states and five actions as E03, using the joint-label corpus. I_MSE uses the same sigmoid MSE architecture and exact-minimum rule as the ranking models; only the supervised target changes. I_BCE retains the earlier positive-label and decision formulation while matching the new portfolio and control.
+
+Compare I_MSE with each ranking model to assess the target under matched regression. Compare I_BCE with I_MSE to assess the training/selection formulation as a package; this contrast does not isolate loss alone. Reuse E03 outputs rather than rerunning ranking selectors for this section. E04 adds 48 checkpoints and 720 online runs. Table 4 will report paired target-hit differences, while E06 will provide selected-action regret on common labeled states. Report auxiliary labeling cost separately in E07.
+
+An improvement claim here requires better online outcomes under the matched protocol. The older seven-bundle paper is not the control for this inference. **Status:** both new formulations and shared-state construction passed the ten-run E00 pilot; full training and E04 optimization results remain planned.
+
+### 5.4 TabPFN and feature representations — E05
+
+Evaluate the complete three-by-three matrix: ELA, DeepELA medium 50D r10, and learned attention features, each with Kendall, weighted Kendall, and NDCG. Hold V3 weights, two estimators, context count 1,000, held-out exclusion, feature seed, common initialization, and top-50% control fixed. Train one attention head per held-out function and reuse it across criteria; context and query features must use the same head.
+
+Compare each cell with the corresponding custom-PFN ranking model and the E02 baselines. This tests complete selector pipelines: the custom model sees evaluated points/candidates and up to 128 observations, while TabPFN sees features of 100 observations and a retrieved context. A difference cannot be attributed to architecture alone. E05 adds nine variants and 3,240 online runs. Figure 4 and its numerical supplement will show all nine cells at the declared budgets, with overhead supplied by E07.
+
+The main question is whether a frozen foundation selector is competitive and which representation/criterion combinations are useful. Real model execution, representation availability, and context coverage are prerequisites. **Status:** planned; the external landscape source and real foundation pilot remain outstanding. Publication ownership of this matrix relative to the separate meta-feature adaptation paper still needs agreement; the matrix remains in the current experiment plan.
+
+### 5.5 Selection quality and behavior — E06
+
+Freeze models, then score the same fully labeled held-out states. For cross-family comparisons, use states with at least 100 preceding true observations. Measure criterion-specific prediction MAE/MSE, oracle-set membership, selection regret, top-k diagnostics, and action frequencies by function and search stage. Evaluate improvement controls through the actions they select. Keep these records outside training and retrieval.
+
+Using saved current-population truth, also form the mixed-value ranking obtained by replacing the predicted top half with true values. Compare its ranking loss with the original surrogate ranking loss. This tests whether numerical scale differences undermine useful raw ordering without adding benchmark objective calls. Keep offline-state diagnostics separate from on-policy action usage read from deployment logs.
+
+Figure 5 and supplementary tables will describe whether model prediction and action behavior are consistent with the online outcomes. Collection and deployment distributions differ after decisions begin, so associations do not by themselves establish a causal mechanism. Additional true evaluation of unselected online candidates would require a separately identified diagnostic budget. E06 adds no online runs under the saved-state design. **Status:** planned after full models and held-out labels are available.
+
+### 5.6 Computational cost — E07
+
+Measure the complete online path: surrogate fitting, feature extraction, context retrieval, five TabPFN regression fits/predictions, and optimizer update. Separate startup/model loading from steady-state cost. Report total run time, median and p95 selection time, peak RAM/VRAM, corpus/model storage, custom/attention training time, and auxiliary objective calls. Compare methods on matching hardware, or report separate hardware strata.
+
+Table 5 will relate these costs to online target-hit performance. A policy may save objective calls yet be slower on inexpensive BBOB functions; report both quantities. The current two-function, one-batch timings are correctness-pilot measurements and cannot estimate the full study. E07 reuses instrumented E00–E05 runs; any profiling reruns are counted separately. **Status:** pilot wall time/RSS/storage are available; representative and complete-path measurements remain planned.
+
+### 5.7 Robustness and limitations — E08–E12
+
+These follow-ups are separate from the 11,160-run primary matrix. Their order reflects the current plan; they are not silently included in primary run counts.
+
+| Experiment | Change held against the primary protocol | What it establishes | Additional online runs | Placement |
+|---|---|---|---:|---|
+| E08 Initialization bridge | Repeat the five custom formulations with zero additional shared warm-up | Whether target conclusions depend on initialization; does not reproduce the old seven-bundle study | 1,800 | Section 5.7 and supplement |
+| E09 Optimizer seeds | Repeat all 31 variants with optimizer seeds 43 and 44; retain checkpoints and other seeds | Sensitivity to optimizer randomness, not retraining uncertainty | 22,320 | Section 5.7 and supplement |
+| E10 Context size | Add 100, 250, and 500 neighbors for all nine TabPFN cells; reuse 1,000-context runs | Context accuracy/cost dependence | 9,720 | Supplement |
+| E11 Attention training | Replace each learned head with its frozen seed-42 initialization and recompute matching bank/query features | Value of training within the same attention architecture | 1,080 | Section 5.7 or supplement |
+| E12 Dimension | Repeat the primary matrix in D=10 with new dimension-specific collection and training | Persistence after retraining in another dimension, not zero-shot transfer | 11,160 | Supplement or expanded paper |
+
+E12 uses up to 2,000 collection generations/20,000 trajectory evaluations and a 2,000-evaluation online budget, reporting budgets 100, 200, 400, 1,000, and 2,000. Population ten and the 100-observation history/warm-up remain fixed. E08 is required if we claim comparability to the earlier initialization protocol; E09 is the first general optimizer-randomness extension. **Status:** all follow-ups planned.
+
+For every results subsection, fill the measured effect and uncertainty, the comparison it answers, and the supported interpretation. The final discussion must account for collection-to-deployment state shift, a single primary dimension/training seed, differing custom/feature inputs, mixed-value merging, and unmeasured hardware/context regimes. Keep unsuccessful and null outcomes in the corresponding tables.
 
 ## 6 Conclusion
 
