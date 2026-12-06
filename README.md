@@ -217,6 +217,45 @@ feature path's automatic warm-up. Dataset collection remains an all-true traject
 and ignores this online initialization setting. Use separate output experiment
 names for warm-up and legacy runs because JSONL logs append.
 
+### Matched improvement controls
+
+Collect ranking and improvement labels together for a controlled target comparison:
+
+```bash
+python examples/run_coco_experiment.py --experiment_name matched_targets --prediction_target ranking --evolution_control top_fraction --collect_improvement_labels --generate_dataset --function_id 1 --dimension 5 --instances_start 1 --instances_end 1 --seed 42 --pop_size 10 --max_generations 20 --max_true_evals 200
+```
+
+Repeat collection for the other training functions before training held-out folds.
+Each joint record contains candidate-aligned ranks plus improvement utilities for
+the same five surrogates and state. A utility is the positive improvement of the
+best point in a cloned optimizer's next population over the preceding incumbent,
+divided by five. Current-population truth is reused; each eligible state costs
+another 50 offline objective calls for five ten-point look-ahead populations.
+The initial empty-history record has no eligible utility labels.
+
+Auxiliary labeling restores NumPy's random state and uses common draws across
+actions. It bypasses the trajectory's feature recorder and does not advance its
+history or true-evaluation budget. Its actual calls are logged separately as
+`auxiliary_true_evaluations` in dataset metadata and run summaries. A collection
+COCO observer sees both trajectory and auxiliary calls, so collection traces are
+not online benchmark results. This reuse protocol assumes noiseless objectives.
+
+Train on the joint corpus using `--prediction_target improvement_bce` for I_BCE
+or `--prediction_target improvement_mse` for I_MSE. Both require the five-model
+portfolio and top fraction 0.5. I_BCE retains the previous positive-label rule
+and BCE selection behavior. I_MSE predicts one minus statewise min–max utility,
+with zero loss for all actions when utilities are equal; it uses sigmoid MSE and
+exact minimum selection, like ranking regression. All five formulations exclude
+the held-out function and consume the same eligible records. Invalid or missing
+joint utility labels fail matched training visibly.
+
+Use the same target at evaluation and add `--warmup_true_evals 100`. Matched
+checkpoints have distinct `_improvement_bce.pt` and `_improvement_mse.pt` suffixes;
+missing or incompatible checkpoints fail without a dummy fallback. The original
+`--prediction_target improvement` still uses its seven bundles and old filenames.
+The [matched-controls pilot](scripts/README.md#matched-target-pilot) exercises the
+complete collection, training, and evaluation path.
+
 ### Reproducible small runs
 
 Run from the repository root using a Python environment with this package installed. These

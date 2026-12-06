@@ -12,7 +12,7 @@ from .controllers.surrogate_bundle import SurrogateBundle
 from .history import EvaluationHistory
 from .landscape_features import HISTORY_WINDOW
 from .metrics import CounterfactualImprovementMetric
-from .ranking import PREDICTION_TARGETS
+from .ranking import MATCHED_CONTROL, MATCHED_IMPROVEMENT_TARGETS, PREDICTION_TARGETS
 from .storage.run_logger import RunLogger
 from .stubs.evolution_controls import EvaluateAll, EvaluateTopFraction
 from .types import GenerationLog, RunSummary, SurrogateDecision, SurrogatePopulation
@@ -29,7 +29,7 @@ class PFNSurrogateExperiment:
             raise ValueError("Landscape features are supported with ranking targets only.")
         self.bundles = [SurrogateBundle.from_spec(spec) for spec in config.surrogate_specs]
         self.common_evolution_control = None
-        if config.dataset.prediction_target == "ranking":
+        if config.dataset.prediction_target != "improvement":
             if not self.bundles:
                 raise ValueError("Ranking mode requires at least one surrogate.")
             first = config.surrogate_specs[0]
@@ -43,10 +43,21 @@ class PFNSurrogateExperiment:
                 "class": first.evolution_control_cls.__name__,
                 "kwargs": dict(first.evolution_control_kwargs),
             }
+            if (
+                config.dataset.collect_improvement_labels
+                or config.dataset.prediction_target in MATCHED_IMPROVEMENT_TARGETS
+            ) and self.common_evolution_control != MATCHED_CONTROL:
+                raise ValueError("Matched improvement requires top_fraction with fraction 0.5.")
             # Adaptive control state follows the run, even when the surrogate changes.
             for bundle in self.bundles[1:]:
                 bundle.evolution_control = self.bundles[0].evolution_control
         self.decision_model = config.decision_model
+        if config.dataset.collect_improvement_labels and (
+            not config.dataset.generate_dataset or config.dataset.prediction_target != "ranking"
+        ):
+            raise ValueError("Joint improvement labels require ranking dataset collection.")
+        if config.dataset.generate_dataset and config.dataset.prediction_target in MATCHED_IMPROVEMENT_TARGETS:
+            raise ValueError("Collect ranking data with collect_improvement_labels for matched improvement training.")
         self.metric = CounterfactualImprovementMetric(
             eps=config.dataset.metric_eps,
             clip_value=config.dataset.metric_clip_value,
@@ -69,6 +80,7 @@ class PFNSurrogateExperiment:
         # A separate bounded window preserves actual objective-call order, including
         # when the 100-point boundary cuts through a generation or a selected subset.
         recent_true: deque[tuple[np.ndarray, float]] = deque(maxlen=HISTORY_WINDOW)
+        label_objective = objective
         if extractor is not None:
             true_objective = objective
 
@@ -83,6 +95,7 @@ class PFNSurrogateExperiment:
         dataset_controller = DatasetGenerationController(
             self.config.dataset.prediction_target,
             self.common_evolution_control,
+            self.config.dataset.collect_improvement_labels,
         )
         decision_controller = DecisionController(decision_model=self.decision_model)
 
@@ -136,6 +149,7 @@ class PFNSurrogateExperiment:
                     objective=objective,
                     run_metadata=run_meta,
                     generation_index=generation_index,
+                    label_objective=label_objective,
                 )
                 if extractor is not None:
                     dataset_record.landscape_features = features
@@ -158,6 +172,7 @@ class PFNSurrogateExperiment:
                     metadata={
                         "prediction_target": self.config.dataset.prediction_target,
                         "common_evolution_control": self.common_evolution_control,
+                        "matched_improvement": dataset_record.metadata.get("matched_improvement"),
                         "optimizer_state_after": optimizer.get_state(),
                         "optimizer_state_before": optimizer.get_state(),
                         "counterfactual_lookahead_best_y": {
@@ -262,6 +277,10 @@ class PFNSurrogateExperiment:
                     "required_true_evals": required_warmup,
                     "actual_true_evals": warmup_evaluations,
                 },
+                "auxiliary_true_evaluations": sum(
+                    (log.metadata.get("matched_improvement") or {}).get("auxiliary_true_evaluations", 0)
+                    for log in generation_logs
+                ),
             },
         )
         logger.log_summary(summary)

@@ -1,6 +1,6 @@
 # Experiment plan
 
-Draft specification for the paper. See the [paper outline](outline.md) for the manuscript structure. E00 is in progress; E01–E12 remain planned. Common warm-up passed runtime policy contracts and the six custom-PFN prefix audits; real foundation execution and matched improvement controls still require verification before full runs.
+Draft specification for the paper. See the [paper outline](outline.md) for the manuscript structure. E00 is in progress; E01–E12 remain planned. Common warm-up and both matched improvement formulations passed their small custom-PFN pilots. Real foundation execution, full context coverage, and representative resource checks remain gates before full runs.
 
 # Research questions and claims
 
@@ -148,7 +148,7 @@ I_BCE retains the previous positive-label rule: within 10% of the best-to-worst 
 
 **Measurements:** paired online performance differences and selected-surrogate regret; report offline labeling cost separately.
 
-**Deliverable:** Table 4 and Section 5.3. **Prerequisite:** matched five-surrogate improvement generation and I_MSE are proposed additions, not existing CLI capabilities. **Training:** 48 checkpoints. **Extra online runs:** 2 × 360 = **720**; reuse E03 ranking runs.
+**Deliverable:** Table 4 and Section 5.3. **Prerequisite:** joint ranking/improvement collection is implemented with `--collect_improvement_labels`; `--prediction_target improvement_bce` and `improvement_mse` passed the two-function correctness pilot. The full matched corpus and study runs remain outstanding. **Training:** 48 checkpoints. **Extra online runs:** 2 × 360 = **720**; reuse E03 ranking runs.
 
 ## E05 TabPFN across all extractors and criteria
 

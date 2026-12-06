@@ -29,6 +29,7 @@ class DatasetConfig:
     metric_clip_value: float = 5.0
     keep_full_history_in_records: bool = True
     prediction_target: str = "improvement"
+    collect_improvement_labels: bool = False
 
 
 @dataclass(slots=True)

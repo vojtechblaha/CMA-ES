@@ -1,6 +1,30 @@
 # E00 pilot status
 
-**Custom-PFN plumbing and shared initialization are validated; E00 remains partial.** Real foundation paths and the additional protocol controls have not passed their launch gates.
+**Custom-PFN plumbing, shared initialization, and matched improvement controls are validated in small pilots; E00 remains partial.** Real foundation paths, full context coverage, and representative resource checks have not passed their launch gates.
+
+## Matched improvement controls
+
+```bash
+python scripts/local/run_matched_controls_pilot.py --output-dir results/e00/matched_controls_verified
+```
+
+The requested matched paths passed; the report remains partial because this is an E00 implementation check, not E04 or the full study. Local evidence is in `results/e00/matched_controls_verified/report.json`.
+
+| Check | Observed result |
+|---|---|
+| Joint collection | f1/f8, D=5, instance 1, seed 42, population ten; 20 records and 200 true trajectory evaluations per function |
+| Offline labeling | 950 additional true calls per function: 19 eligible states × five actions × ten look-ahead points; current-population truth is reused |
+| Unchanged states | All twenty joint f1 records match the ranking-only reference's candidates, history, truth, ranks, predictions, and optimizer states |
+| Matched folds | Every formulation uses the same 19 eligible states from the other function; the held-out function is excluded |
+| Training | Ten one-batch checkpoints: two folds × (three ranking criteria, I_BCE, I_MSE); losses finite |
+| Online evaluation | Ten runs, each 30 generations and exactly 200 true evaluations, including 100 initialization evaluations and 20 five-evaluation decisions |
+| Decision rules | Ranking and I_MSE choose minimum predicted loss; I_BCE retains the legacy tie rule; no auxiliary labels are computed online |
+| Prefix audits | Every online initialization matches its independent pure-CMA-ES reference |
+| Label variation | Nonzero utility occurs in 18 f1 and 17 f8 records; utilities differ between actions in 17 records per function |
+
+Runtime contracts check exact collection/feature-window equality with and without auxiliary labels, common look-ahead draws, finite target construction, held-out state identities, distinct checkpoints, and preservation of the legacy seven-bundle default. Additional tests independently reproduce the utility formula and prove NumPy RNG restoration even when a label objective raises.
+
+This attempt took 304.02 seconds including contracts, references, collection, and training. Maximum executing-worker RSS outside contracts was 391.9 MiB; output was 160.26 MiB. Online runs consume 2,000 true evaluations in total; auxiliary collection labeling adds 1,900, separately from trajectory and reference evaluations. A collection COCO observer sees auxiliary calls too and is not an online optimization benchmark. These small-run measurements do not estimate the full matrix.
 
 ## Shared initialization: current verified CPU run
 
@@ -73,7 +97,6 @@ A regression test failed before the fix and passed afterward: equal training see
 ## Remaining E00 gates
 
 - Prepare the external `landscape_analysis` source tree and documented Python 3.11 foundation runtime. Current preflight reports sixteen missing-package/version/source mismatches, including absent pflacco and TabPFN 8.0.3 versus the tested 9.2.0. Actual V3 weights and all three extractors remain unexercised.
-- Implement and verify the matched five-surrogate improvement controls and I_MSE on identical states.
 - Exercise full-study context coverage and the representative f1/f8/f12/f15/f21 resource sample before freezing the study protocol or estimating the full matrix.
 
-The next implementation task is `furdav/matched-improvement-controls`: compare ranking and improvement predictions on identical states with the same five surrogates and control, so a later result can be attributed to the target. Foundation-specific preparation belongs on `furdav/tabpfn-pilot`. See the [experiment plan](experiments.md#e00-correctness-and-cost-pilot) for the complete gate definition.
+The next implementation task is `furdav/tabpfn-pilot`: prepare an isolated Python 3.11 foundation environment and the external landscape source, then exercise actual V3 weights and all three extractors. Full-context coverage and the representative resource sample follow before the primary protocol is frozen. See the [experiment plan](experiments.md#e00-correctness-and-cost-pilot) for the complete gate definition.
