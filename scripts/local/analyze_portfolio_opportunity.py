@@ -7,7 +7,6 @@ import csv
 import hashlib
 import json
 import re
-import subprocess
 import sys
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
@@ -20,6 +19,7 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from pfn_cmaes.ranking import MATCHED_CONTROL, RANKING_METRICS, objective_ranks, ranking_distance  # noqa: E402
+from pfn_cmaes.storage.provenance import source_metadata  # noqa: E402
 from scripts.local.e00_validation import PORTFOLIO, file_hash, require  # noqa: E402
 
 TIE_ATOL = 1e-12
@@ -333,17 +333,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.output_dir.exists():
         parser.error("Choose a fresh --output-dir; existing results are preserved")
     report = analyze(args.corpus_root, dimension=args.dimension, min_true_evals=args.min_true_evals)
-    report["git_commit"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True).strip()
+    revision = source_metadata(REPO_ROOT)
+    report["git_commit"] = revision["commit"]
     report["script_sha256"] = file_hash(Path(__file__))
-    report["git_dirty"] = bool(
-        subprocess.check_output(["git", "status", "--porcelain"], cwd=REPO_ROOT, text=True).strip()
-    )
+    report["git_dirty"] = revision["dirty"]
+    report["git_metadata_provider"] = revision["provider"]
     report["source_sha256"] = {
         str(path.relative_to(REPO_ROOT)): file_hash(path)
         for path in (
             Path(__file__).resolve(),
             REPO_ROOT / "src/pfn_cmaes/ranking.py",
             REPO_ROOT / "scripts/local/e00_validation.py",
+            REPO_ROOT / "src/pfn_cmaes/storage/provenance.py",
         )
     }
     args.output_dir.mkdir(parents=True, exist_ok=False)
