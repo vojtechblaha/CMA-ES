@@ -6,8 +6,13 @@ pflacco and resolves its old numerical dependency pins. We copy the official
 extension package into the active environment instead, preserving the unified
 runtime selected by this project.
 """
+
 from __future__ import annotations
-import os, shutil, subprocess, sys, tempfile
+
+import os
+import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 
 
@@ -25,6 +30,7 @@ def main() -> int:
     }
     missing = []
     import importlib.util
+
     for module_name, package_name in required_modules.items():
         if importlib.util.find_spec(module_name) is None:
             missing.append(package_name)
@@ -42,15 +48,18 @@ def main() -> int:
         print(f"ERROR: pflacco must be installed first: {exc}")
         return 2
     dest_root = Path(pflacco.__file__).resolve().parent
-    rev = os.environ.get("DEEP_ELA_REV", "main")
+    rev = os.environ.get("DEEP_ELA_REV", "c0368677461f96a17536111ee947bf111e8b8425")
     with tempfile.TemporaryDirectory(prefix="deepela-") as td:
         repo = Path(td) / "deep_ela"
         cmd = ["git", "clone", "--depth", "1"]
-        if rev not in {"main", "master", "HEAD"}:
-            cmd += ["--branch", rev]
         cmd += ["https://github.com/mvseiler/deep_ela.git", str(repo)]
         try:
             subprocess.run(cmd, check=True)
+            if rev != "HEAD":
+                # --branch accepts branch/tag names, but not a pinned commit SHA.
+                subprocess.run(["git", "-C", str(repo), "fetch", "--depth", "1", "origin", rev], check=True)
+                subprocess.run(["git", "-C", str(repo), "checkout", "--detach", "FETCH_HEAD"], check=True)
+            actual_revision = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
         except FileNotFoundError:
             print("ERROR: git is required to install DeepELA.")
             return 2
@@ -62,15 +71,18 @@ def main() -> int:
         if dest.exists():
             shutil.rmtree(dest)
         shutil.copytree(src, dest)
+        (dest / "source_revision.txt").write_text(actual_revision + "\n", encoding="utf-8")
     try:
         import importlib
+
         importlib.invalidate_caches()
         importlib.import_module("pflacco.deep_ela")
     except Exception as exc:
         print(f"ERROR: DeepELA copy completed but import failed: {exc}")
         return 1
-    print(f"DeepELA installed into {dest_root}")
+    print(f"DeepELA {actual_revision} installed into {dest_root}")
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

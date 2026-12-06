@@ -17,7 +17,7 @@ The draft reports engineering evidence, with no claim of improved optimization p
 
 ## Inputs needed before the full study
 
-- Provide the `landscape_analysis` repository URL/location and any private artifacts required by that source. This remains the missing implementation dependency for the planned feature paths.
+- The landscape source is now published inside CMA-ES and merged on the foundation pilot branch. Remaining user input is local Prior Labs V3 license acceptance/access; model artifacts and real prediction still need validation.
 - Agree the boundary with the separate “Adaptive CMA-ES using meta-features” paper before allocating full runs to the overlapping feature-selector matrix.
 
 ## Previous article and publication plan
@@ -57,7 +57,11 @@ CEC's [full-paper instructions](https://ieeecec.org/2027/initial-paper-submissio
 
 The point/history custom PFN, fixed/simple policies, and matched improvement controls do not require this project. Attention token extraction and the pooling network are implemented in CMA-ES; the external helpers are needed when training its attention head. Once a compatible head is trained, attention inference does not import these target helpers. TabPFN pretrained weights and DeepELA checkpoints are separate model artifacts.
 
-We need the source URL or an existing installation path so the exact version and hashes can be recorded. Replacing these imports with independently chosen features or thresholds would change the experiment. No external landscape source was found in the checked local project or the remote MetaCentrum project/home directory.
+The source is now available in [CMA-ES at commit 888f406](https://github.com/vojtechblaha/CMA-ES/tree/888f4064898fb9f1617872477d38aedcccaccf6b/landscape_analysis)
+and merged locally on `furdav/foundation-extractor-pilot`. ELA, DeepELA, and
+attention-label helper interfaces are present. Use the CMA-ES V3 runtime rather
+than the landscape project's TabPFN 2.2.1 requirements. See the latest
+[E00 status](e00_status.md) for what has actually executed.
 
 ## MetaCentrum readiness
 

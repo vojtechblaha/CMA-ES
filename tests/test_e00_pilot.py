@@ -231,6 +231,15 @@ def test_failed_subprocess_leaves_durable_report(tmp_path, monkeypatch):
     assert Path(report["commands"][0]["log"]).is_file()
 
 
+def test_automated_pilot_disables_browser_login(tmp_path, monkeypatch):
+    monkeypatch.setenv("TABPFN_NO_BROWSER", "0")
+    pilot = Pilot(tmp_path / "pilot", "cpu", 30, tmp_path, False)
+    pilot.command(
+        "no_browser", [sys.executable, "-c", "import os; assert os.environ['TABPFN_NO_BROWSER'] == '1'"], "contracts"
+    )
+    assert pilot.report["commands"][0]["status"] == "passed"
+
+
 @pytest.mark.skipif(sys.platform not in ("win32", "linux"), reason="Native memory probe supports Windows/Linux")
 def test_memory_is_measured_in_executing_interpreter(tmp_path):
     pilot = Pilot(tmp_path / "pilot", "cpu", 60, tmp_path, False)

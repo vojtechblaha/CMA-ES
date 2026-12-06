@@ -394,7 +394,9 @@ sets the default inference ensemble size.
 
 ### Foundation dependencies
 
-Use Python 3.11. The current workspace's `.venv` is configured and tested. For a new environment:
+Use a separate Python 3.11 environment. The local foundation pilot uses
+`tmp/foundation-venv`; the existing `.venv` remains the custom-PFN environment.
+With the Python 3.11 environment activated:
 
 ```shell
 python -m pip install -r requirements-tabpfn-v3.txt
@@ -409,8 +411,12 @@ install `landscape_analysis/requirements-unified.txt` into this environment: it 
 `landscape_analysis/` must be present, or pass its location with `--landscape_project_dir`.
 DeepELA's upstream revision tested here is `c0368677461f96a17536111ee947bf111e8b8425`.
 Its implementation/checkpoint fingerprint is included in the saved feature protocol.
-TabPFNv3 weights must be cached or accessible through your configured Prior Labs account;
-no token is needed when the weights are already available locally, as in this workspace.
+TabPFNv3 weights must be cached or accessible through your configured Prior Labs account.
+The current local pilot reached a license gate; V3 prediction has not passed here.
+Complete the V3 license acceptance yourself at https://ux.priorlabs.ai/account/licenses
+and configure the account locally. Do not put API keys in Git or experiment logs.
+Automated E00 commands and the opt-in foundation smoke test set
+`TABPFN_NO_BROWSER=1`: unavailable access fails visibly without opening a browser.
 
 ### Foundation smoke commands
 
