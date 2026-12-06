@@ -56,6 +56,30 @@ passed; the overall research status remains partial. It does not exercise real
 TabPFN or clear full-context and representative-resource gates. Existing output
 directories are refused. Raw artifacts remain ignored by Git.
 
+## E01 portfolio opportunity
+
+```bash
+python scripts/local/analyze_portfolio_opportunity.py --corpus-root results/e00/matched_controls_verified/artifacts/e00_matched_train --output-dir eval_results/e01/pilot_verified
+```
+
+The analyzer consumes one metric-independent ranking corpus and evaluates all three
+criteria. Its default minimum is 100 preceding true evaluations, matching the point
+at which online selection starts; `--min-true-evals 0` includes initialization
+states explicitly. `--dimension` defaults to five. Expected inputs are direct
+`f*_i*_d*_s*/dataset.jsonl` children of the corpus root, with the five-action,
+top-50% protocol and ten-candidate populations.
+
+Outputs include per-function and function-group/global CSVs, an audited JSON report,
+and a standalone PNG/PDF figure. State means are averaged within runs, then runs
+within functions, then functions equally. Fixed actions are chosen using other
+functions only. Ties use absolute tolerance 1e-12 and fractional best-action credit.
+The report also records tie-aware changes between adjacent best sets. No objective
+calls or selector training are performed. Source validation and a streaming digest
+reject corrupt or changing data; existing output directories are refused.
+
+The existing two-function corpus is a pilot diagnostic, not full E01 evidence.
+See [E01 status](../paper/e01_status.md) for measured values and interpretation.
+
 ## Matched PFN evaluation
 
 The matched protocol uses BBOB dimension 5, functions 1–24, instances 1–15, CMA-ES seed 42, population size 10, and a budget of 1,000 true evaluations. Submit jobs from the repository root on the cluster:
