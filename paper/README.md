@@ -16,7 +16,53 @@ The draft reports engineering evidence, with no claim of improved optimization p
 
 ## Inputs needed before the full study
 
-- Previous article title/DOI/link, to cite and describe the earlier method and results accurately.
-- Available compute: active cluster or machine, CPU/GPU model and memory, storage, and approximate allocation. Existing PBS scripts target MetaCentrum; availability and access for these runs are unconfirmed.
-- Location of the external `landscape_analysis` source and any private attention/DeepELA artifacts required by it. The foundation runtime can then be prepared separately from the verified CPU environment.
-- Target venue and deadline. As checked on 6 December 2026, [IEEE CEC 2027](https://ieeecec.org/2027/authors/call-for-papers) lists 28 February 2027 for full papers and 15 March 2027 for short papers. Its [full-paper instructions](https://ieeecec.org/2027/initial-paper-submission-instructions) specify a maximum of eight pages including references. This is a candidate venue, not a confirmed submission plan.
+- Obtain a queue snapshot and credential-cache location from the user's authenticated MetaCentrum session. SSH access and the existing project are confirmed; a user-side ticket refresh was reported, but it is not visible to the automation SSH session.
+- Provide the `landscape_analysis` repository URL/location and any private artifacts required by that source. This remains the missing implementation dependency for the planned feature paths.
+- Agree the boundary with the separate “Adaptive CMA-ES using meta-features” paper before allocating full runs to the overlapping feature-selector matrix.
+
+## Previous article and publication plan
+
+The previous article is [*PFN-Based Online Selection of Surrogate-Assisted CMA-ES Strategies*](https://ceur-ws.org/Vol-4323/paper5.pdf), by Vojtech Blaha, Vladyslav Furda, and Martin Holena, published in ITAT Workshops 2026, CEUR-WS 4323, pp. 67–79. It is now cited in the draft.
+
+The user confirmed IEEE CEC 2027 as the target for this fourth article. The collaboration message assigns the other three articles as follows; the proposed distinction below still needs agreement with the collaborators.
+
+| Article | Main question or role | Planned venue |
+|---|---|---|
+| Landscape analysis using TabPFN in BBOB | Landscape representations and the information captured by TabPFN-derived features | NeurIPS, proposed |
+| Adaptive CMA-ES using meta-features | Exact adaptation/selection scope to confirm; overlaps this work if it also selects surrogates from landscape features | GECCO, proposed |
+| TabPFN as a surrogate model in CMA-ES | Use TabPFN to approximate objective values inside optimization | NeurIPS, proposed |
+| Predicting ranking accuracy for surrogate selection | Compare ranking and improvement supervision under a fixed portfolio/control; custom PFN and planned feature-based TabPFN selectors | CEC 2027, confirmed target |
+
+The fourth article's central question is the prediction target. Its TabPFN component is a decision model that selects a surrogate, whereas the third article uses TabPFN as the objective surrogate itself. The nine extractor-by-metric variants remain in the approved experiment plan. Their placement and distinct claims relative to the second article should be agreed before the full matrix is launched.
+
+Verified conference dates, checked on 6 December 2026:
+
+| Venue | Official information | Relationship to the collaboration message |
+|---|---|---|
+| [GECCO 2027](https://gecco-2027.sigevo.org/Important%2BDates) | Abstract: 18 January; full paper: 25 January 2027 | The quoted 18 January is the abstract deadline |
+| [IEEE CEC 2027](https://ieeecec.org/2027/authors/call-for-papers) | Full paper: 28 February; short paper: 15 March 2027 | Keep the quoted 20 February as a proposed internal completion deadline; it is not the currently published full-paper deadline |
+| [NeurIPS 2027](https://neurips.cc/Conferences/FutureMeetings) | Official future-meeting information lists Europe; a 2027 submission deadline was not verified | May 2027 remains a planning assumption |
+
+CEC's [full-paper instructions](https://ieeecec.org/2027/initial-paper-submission-instructions) currently allow eight pages including figures, tables, and references. The working manuscript will need to be condensed after the primary results and figures are available.
+
+## Why the landscape source is needed
+
+`landscape_analysis` is an external Python project reused by the current CMA-ES implementation, not another experiment we must independently reproduce. It preserves the same feature definitions and preprocessing as the collaborator's landscape work.
+
+| Path | Imported component | Purpose |
+|---|---|---|
+| ELA feature extraction | `landscape_embeddings.embedders.ela._compute_feature_payload` | Convert the last 100 real observations into classical landscape meta-features |
+| DeepELA feature extraction | `landscape_embeddings.embedders.deepela.DeepELAMedium50DR10Embedder` | Apply the agreed DeepELA wrapper/preprocessing and official checkpoint |
+| Attention-head training | `landscape_embeddings.data.future_improvement.robust_objective_scale` and `FUTURE_IMPROVEMENT_CLASS_THRESHOLDS` | Construct the same normalized four-class auxiliary training target as the landscape project |
+
+The point/history custom PFN, fixed/simple policies, and matched improvement controls do not require this project. Attention token extraction and the pooling network are implemented in CMA-ES; the external helpers are needed when training its attention head. Once a compatible head is trained, attention inference does not import these target helpers. TabPFN pretrained weights and DeepELA checkpoints are separate model artifacts.
+
+We need the source URL or an existing installation path so the exact version and hashes can be recorded. Replacing these imports with independently chosen features or thresholds would change the experiment. No external landscape source was found in the checked local project or the remote MetaCentrum project/home directory.
+
+## MetaCentrum readiness
+
+Read-only checks on 6 December 2026 confirmed SSH login as `furdav` on `skirit.metacentrum.cz`, the project at `/storage/brno2/home/furdav/CMA-ES`, PBS client tools, Singularity, and `pytorch_env.sif`. The remote checkout reports commit `a9c0b58`, so it is behind the locally tested feature branches. Its host Python is 3.13.5; the existing container's Python is 3.10.13. A separate compatible Python 3.11 foundation environment is still needed.
+
+`qstat` and queue queries were rejected because the SSH session has no Kerberos ticket. Queue access, current availability, and account limits therefore remain unverified. The user reported refreshing authentication in their own terminal; subsequent automation queries still found no ticket. The next check is the authenticated session's hostname, username, `KRB5CCNAME`, `klist`, and `qstat` output, rather than assuming that a ticket is shared between SSH sessions. See MetaCentrum's [Kerberos guidance](https://docs.metacentrum.cz/en/docs/computing/advanced).
+
+The public [GPU inventory](https://docs.metacentrum.cz/en/docs/computing/gpu-comput/clusters) lists suitable candidate hardware including A100, L40/L40S, and H100 nodes; inventory is not a reservation or proof of account-specific access. Existing job scripts already request CPU evaluation jobs and one-GPU training jobs. No jobs or remote project changes were made during these checks.

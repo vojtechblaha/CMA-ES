@@ -14,11 +14,11 @@ To complete after E03–E07: the primary quantitative result, uncertainty, refer
 
 CMA-ES adapts its sampling distribution through comparisons among candidate solutions, making the ordering induced by an approximation a natural quantity to examine when selecting a surrogate. Different approximations may suit different observed landscapes or search stages; whether a learned selector can exploit that variation is an empirical question. The optimization framework follows [Hansen's CMA-ES tutorial](https://arxiv.org/abs/1604.00772).
 
-Our earlier approach selected surrogate/evolution-control bundles using predicted objective improvement. The present study asks whether ranking accuracy provides a more useful decision signal. It fixes a five-surrogate portfolio and applies the same evolution control throughout. Comparing only with the earlier seven-bundle configuration would change several factors simultaneously, motivating matched improvement controls.
+Our earlier study, [Blaha, Furda, and Holena (2026)](https://ceur-ws.org/Vol-4323/paper5.pdf), selected seven surrogate/evolution-control bundles using counterfactual improvement supervision. It reported early-budget advantages over state-free switching, while the strongest fixed policies remained better overall and at later budgets. The present study asks whether ranking accuracy provides a more useful decision signal. It fixes a five-surrogate portfolio and applies the same evolution control throughout. Comparing only with the earlier seven-bundle configuration would change several factors simultaneously, motivating matched improvement controls.
 
 The research questions concern the prediction target, ranking criterion, foundation-selector competitiveness, and value of adaptive selection over fixed/simple policies. Selection regret, action frequencies, and computational overhead provide a fifth, explanatory question. Claims of a better selector require completed optimization experiments.
 
-To complete: the previous article's citation and findings; an E01-supported motivating example; final contributions supported by E03–E07.
+To complete: an E01-supported motivating example and final contributions supported by E03–E07. The previous article supplies historical context; its results are not a controlled comparison of prediction targets.
 
 ## 2 Related work
 
@@ -146,11 +146,12 @@ Current evidence establishes reproducible custom ranking and matched-improvement
 
 ## References
 
+- Vojtech Blaha, Vladyslav Furda, and Martin Holena. *PFN-Based Online Selection of Surrogate-Assisted CMA-ES Strategies*. IWCIDM at ITAT Workshops 2026, CEUR Workshop Proceedings 4323, pp. 67–79. [Paper](https://ceur-ws.org/Vol-4323/paper5.pdf), [proceedings](https://ceur-ws.org/Vol-4323/).
 - Nikolaus Hansen. *The CMA Evolution Strategy: A Tutorial*. 2016, revised 2023. [arXiv:1604.00772](https://arxiv.org/abs/1604.00772).
 - Nikolaus Hansen, Anne Auger, Raymond Ros, Olaf Mersmann, Tea Tušar, and Dimo Brockhoff. *COCO: A Platform for Comparing Continuous Optimizers in a Black-Box Setting*. 2016, revised 2020. [arXiv:1603.08785](https://arxiv.org/abs/1603.08785).
 - Noah Hollmann et al. *Accurate predictions on small data with a tabular foundation model*. Nature 637, 319–326, 2025. [DOI:10.1038/s41586-024-08328-6](https://doi.org/10.1038/s41586-024-08328-6). Background for V2, not a V3 implementation citation.
 
-To complete: the previous article's title/DOI and verified method-specific references for surrogate assistance, algorithm selection, ranking criteria, PFNs, ELA, DeepELA, and TabPFN V3.
+To complete: verified method-specific references for surrogate assistance, algorithm selection, ranking criteria, PFNs, ELA, DeepELA, and TabPFN V3.
 
 ## Supplementary material
 
