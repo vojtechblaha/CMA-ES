@@ -23,6 +23,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
+from pfn_cmaes.storage.provenance import source_metadata  # noqa: E402
 from scripts.local.e00_validation import (  # noqa: E402
     CONTROL,
     FUNCTIONS,
@@ -191,6 +192,7 @@ class Pilot:
         self.output.mkdir(parents=True, exist_ok=False)
         (self.output / "logs").mkdir()
         versions = installed_versions()
+        revision = source_metadata(REPO_ROOT)
         sources = [
             REPO_ROOT / "examples/run_coco_experiment.py",
             Path(__file__).resolve(),
@@ -208,8 +210,9 @@ class Pilot:
             "platform": platform.platform(),
             "cpu_count": os.cpu_count(),
             "device": device,
-            "git_commit": self.git("rev-parse", "HEAD"),
-            "git_dirty": bool(self.git("status", "--porcelain")),
+            "git_commit": revision["commit"],
+            "git_dirty": revision["dirty"],
+            "git_metadata_provider": revision["provider"],
             "source_sha256": {str(p.relative_to(REPO_ROOT)): file_hash(p) for p in sources},
             "configuration": {
                 "functions": FUNCTIONS,

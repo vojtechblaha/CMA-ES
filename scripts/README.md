@@ -80,6 +80,40 @@ reject corrupt or changing data; existing output directories are refused.
 The existing two-function corpus is a pilot diagnostic, not full E01 evidence.
 See [E01 status](../paper/e01_status.md) for measured values and interpretation.
 
+## First MetaCentrum CPU pilot
+
+The first cluster job is a bounded compatibility/cost check, using
+[run_cpu_pilot.sh](remote/pbs/jobs/run_cpu_pilot.sh). It requests two CPU cores,
+16 GB RAM, 10 GB local scratch, and one hour; no GPU or landscape source is needed.
+It runs the tested f1/f8 matched-controls pilot followed by E01 analysis. This is
+not the full E02 baseline batch or the 11,160-run study.
+
+Stage a clean, isolated Git clone containing the intended commit. Create a fresh
+persistent output directory, then submit from the server with concrete paths:
+
+```bash
+qsub -v SOURCE_DIR=/absolute/snapshot,SOURCE_COMMIT=FULL_COMMIT,OUTPUT_DIR=/absolute/fresh/output,SIF_PATH=/storage/brno2/home/furdav/CMA-ES/pytorch_env.sif -o /absolute/fresh/output/stdout.log -e /absolute/fresh/output/stderr.log /absolute/snapshot/scripts/remote/pbs/jobs/run_cpu_pilot.sh
+```
+
+The job checks the pinned source commit and refuses reused outputs. It copies the
+snapshot to scratch and creates a clean Python 3.10 venv inside the existing
+container. The old container's torch is 2.1.2; the job installs CPU torch 2.5.1 and
+[pinned pilot packages](../requirements-cpu-pilot.txt). Foundation dependencies
+are intentionally absent from this custom-only runtime. Package installation,
+tests, training, and evaluation run on the allocated compute node.
+
+The host verifies the source commit and clean Git state before launching the
+container. If Git is absent inside the container, provenance uses those explicit
+host-verified values and records that provider in both reports. Missing or invalid
+source metadata fails the job.
+
+Persistent outputs include `matched/`, `e01/`, package freeze, source/container
+identity, node CPU information, PBS stdout/stderr, and `job_status.json`. The exit
+handler copies completed/partial artifacts on normal failure or termination when
+possible. Exit zero plus both completed reports establishes cluster-pilot success;
+inspect failed stages before any larger launch. The existing remote checkout and
+research results are not updated by this job. Scratch is not deleted by the wrapper.
+
 ## Matched PFN evaluation
 
 The matched protocol uses BBOB dimension 5, functions 1–24, instances 1–15, CMA-ES seed 42, population size 10, and a budget of 1,000 true evaluations. Submit jobs from the repository root on the cluster:
