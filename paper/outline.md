@@ -212,6 +212,8 @@ Each joint collection used 200 trajectory evaluations plus 950 separately counte
 
 The recorded shared-initialization source revision is `00fddc3`; the matched-controls source revision is `9d864b3`. They are separate attempts with different scopes and command counts. Their timings must not be interpreted as a speed comparison between prediction targets.
 
+The E01 analysis has also been exercised on 20 post-initialization states from this pilot corpus. It produces audited function-balanced summaries, a fixed-action comparator chosen strictly on other functions, and a provisional figure. Its [pilot diagnostic](e01_status.md) verifies the analysis workflow; full-corpus E01 conclusions remain outstanding.
+
 ### 4.6 Execution environment and reproducibility
 
 The verified local pilots ran on CPU with Python 3.10.11 and PyTorch 2.11.0. MetaCentrum SSH access, the remote project, PBS client tools, Singularity, and an existing research container have been checked. That container uses Python 3.10.13; the planned foundation environment requires a separate compatible Python 3.11 setup and the versions recorded in [requirements-tabpfn-v3.txt](../requirements-tabpfn-v3.txt). Final training/evaluation node models, RAM/VRAM, package lock, and foundation checkpoint fingerprints will be recorded with the full runs. Current pilot memory figures cover the executing worker, excluding the coordinator and separate descendants; VRAM and per-generation latency were not measured.
@@ -242,7 +244,9 @@ Only E00 correctness evidence is currently available. The following subsections 
 
 Analyze the five true surrogate losses on fully labeled held-out collection states, separately for Kendall, weighted Kendall, and NDCG. Record oracle-best sets, tie frequency, the loss gap between the best action and uniform selection, and how the best action varies by function group and search stage. Compare with a fixed action selected using non-held-out data only. Aggregate within functions before averaging functions.
 
-Figure 2 will show best-surrogate frequencies and ranking-regret headroom, with complete per-function tables in the supplement. This establishes whether there is an opportunity for useful state-dependent selection. It cannot establish that a learned policy exploits that opportunity or improves optimization. The offline oracle is a diagnostic, not an executable online baseline. E01 adds no optimizer runs. **Status:** planned; full ranking corpus required.
+Figure 2 will show best-surrogate frequencies and ranking-regret headroom, with complete per-function tables in the supplement. State statistics are averaged within runs, runs equally within functions, then functions equally. Oracle sets use absolute loss tolerance 1e-12 and split best-action credit equally across ties. Stage summaries use preceding true-evaluation counts. The held-out fixed action is selected using other functions' overall eligible-state means and is retained across stages.
+
+This establishes whether there is an opportunity for useful state-dependent selection. It cannot establish that a learned policy exploits that opportunity or improves optimization. The offline oracle is a diagnostic, not an executable online baseline. E01 adds no optimizer runs. **Status:** analysis implemented and exercised on the two-function pilot; full ranking corpus and primary E01 findings remain pending.
 
 ### 5.2 Baselines and custom ranking selectors — E02 and E03
 

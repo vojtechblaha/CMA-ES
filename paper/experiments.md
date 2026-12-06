@@ -112,6 +112,8 @@ E00 is partially verified; E01â€“E12 remain planned. E00 is a launch gate; E01â€
 
 **Dependencies:** E00 and complete ranking corpus. **Extra online runs:** zero.
 
+**Implementation progress:** [analysis entry point](../scripts/local/analyze_portfolio_opportunity.py) and [pilot status](e01_status.md). The analyzer passed a two-function pilot with 20 post-initialization states; it uses equal run weights within functions and equal function weights overall, absolute oracle tie tolerance 1e-12, and strict leave-one-function-out fixed selection. Full E01 findings still require the complete corpus.
+
 ## E02 Fixed and simple-policy baselines
 
 **Question:** what does adaptation need to beat under the same conditions?
