@@ -16,7 +16,6 @@ The draft reports engineering evidence, with no claim of improved optimization p
 
 ## Inputs needed before the full study
 
-- Obtain a queue snapshot and credential-cache location from the user's authenticated MetaCentrum session. SSH access and the existing project are confirmed; a user-side ticket refresh was reported, but it is not visible to the automation SSH session.
 - Provide the `landscape_analysis` repository URL/location and any private artifacts required by that source. This remains the missing implementation dependency for the planned feature paths.
 - Agree the boundary with the separate “Adaptive CMA-ES using meta-features” paper before allocating full runs to the overlapping feature-selector matrix.
 
@@ -63,6 +62,6 @@ We need the source URL or an existing installation path so the exact version and
 
 Read-only checks on 6 December 2026 confirmed SSH login as `furdav` on `skirit.metacentrum.cz`, the project at `/storage/brno2/home/furdav/CMA-ES`, PBS client tools, Singularity, and `pytorch_env.sif`. The remote checkout reports commit `a9c0b58`, so it is behind the locally tested feature branches. Its host Python is 3.13.5; the existing container's Python is 3.10.13. A separate compatible Python 3.11 foundation environment is still needed.
 
-`qstat` and queue queries were rejected because the SSH session has no Kerberos ticket. Queue access, current availability, and account limits therefore remain unverified. The user reported refreshing authentication in their own terminal; subsequent automation queries still found no ticket. The next check is the authenticated session's hostname, username, `KRB5CCNAME`, `klist`, and `qstat` output, rather than assuming that a ticket is shared between SSH sessions. See MetaCentrum's [Kerberos guidance](https://docs.metacentrum.cz/en/docs/computing/advanced).
+SSH and filesystem access are confirmed. Automated scheduler queries have not yet produced a usable queue snapshot, so current queue availability and account limits remain unverified. Per the user's instruction, ticket troubleshooting is deferred and is not a prerequisite for preparing the experiment environment and scripts. Scheduler status can be checked in the user's existing server session when job submission is needed.
 
 The public [GPU inventory](https://docs.metacentrum.cz/en/docs/computing/gpu-comput/clusters) lists suitable candidate hardware including A100, L40/L40S, and H100 nodes; inventory is not a reservation or proof of account-specific access. Existing job scripts already request CPU evaluation jobs and one-GPU training jobs. No jobs or remote project changes were made during these checks.
