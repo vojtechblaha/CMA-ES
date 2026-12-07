@@ -1,6 +1,6 @@
 # Experiment plan
 
-Draft specification for the paper. See the [paper outline](outline.md) for the manuscript structure. All experiments remain planned; common warm-up and matched improvement controls are proposed additions that require implementation and verification before full runs.
+Draft specification for the paper. See the [paper outline](outline.md) for the manuscript structure. E00 is in progress; E01–E12 remain planned. Common warm-up passed runtime policy contracts and the six custom-PFN prefix audits; real foundation execution and matched improvement controls still require verification before full runs.
 
 # Research questions and claims
 
@@ -37,7 +37,7 @@ These settings are the working specification to freeze after E00.
 | Secondary endpoints | Complete budget curves and the previous five-budget mean, with warm-up behavior identified |
 | Targets | Same 51 target precisions from 1e2 through 1e-8 as the previous analysis |
 
-The shared warm-up is a proposed fairness addition, not a feature already available for every policy. It makes budgets 50 and 100 initialization checks rather than evidence of selector differences. E08 supplies a bridge to the previous PFN protocol without the additional 100-point warm-up.
+Shared warm-up is enabled with `--warmup_true_evals 100` on every online evaluation command. Its default remains zero for compatibility with existing runs. It makes budgets 50 and 100 initialization checks rather than evidence of selector differences. E08 supplies a bridge to the previous PFN protocol without the additional 100-point warm-up.
 
 All methods share seeds and settings, not identical later trajectories: after selection begins, their search paths can diverge.
 
@@ -96,7 +96,7 @@ All entries start as planned. E00 is a launch gate; E01–E07 form the primary s
 
 **Placement:** Section 4 implementation details and supplement. **Done when:** pilot checks pass for every path and the primary protocol is frozen.
 
-**Implementation entry point:** [E00 launcher](../scripts/local/run_e00_pilot.py), with [usage and report semantics](../scripts/README.md#e00-pilot). The launcher first exercises the existing custom-PFN path; real feature paths are opt-in. Reports distinguish passed pilot paths from pending full-study gates. Shared policy warm-up and matched improvement controls stay on their planned implementation branches.
+**Implementation entry point:** [E00 launcher](../scripts/local/run_e00_pilot.py), with [usage and report semantics](../scripts/README.md#e00-pilot). The launcher first exercises the custom-PFN path with common 100-evaluation warm-up; real feature paths are opt-in. Reports distinguish passed pilot paths from pending full-study gates. Matched improvement controls remain a separate implementation task.
 
 **Progress:** the [E00 status report](e00_status.md) records the verified custom-PFN run and remaining gates. E00 is partial; the primary study is not yet cleared to launch.
 
