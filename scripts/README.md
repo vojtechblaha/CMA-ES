@@ -82,6 +82,10 @@ See [E01 status](../paper/e01_status.md) for measured values and interpretation.
 
 ## First MetaCentrum CPU pilot
 
+For the real TabPFN GPU context gate, use
+[run_v3_context_pilot.sh](remote/pbs/jobs/run_v3_context_pilot.sh).
+See the [upload and submission commands](../paper/e00_metacentrum_commands.md).
+
 The first cluster job is a bounded compatibility/cost check, using
 [run_cpu_pilot.sh](remote/pbs/jobs/run_cpu_pilot.sh). It requests two CPU cores,
 16 GB RAM, 10 GB local scratch, and one hour; no GPU or landscape source is needed.
