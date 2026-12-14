@@ -6,18 +6,18 @@ This folder contains the working manuscript structure and the experiment specifi
 
 - [Paper outline](outline.md): drafted abstract, introduction, methods, detailed setup/training protocol, full method/run matrix, verified pilot evidence, and experiment-by-experiment design and interpretation; remaining research results are marked explicitly.
 - [Experiment plan](experiments.md): research questions, common protocol, method matrix, E00–E12 experiment checklist, execution order, comparisons, measurements, dependencies, and paper placement.
-- [E00 status](e00_status.md): verified custom-PFN and shared-initialization evidence, the training-seed fix, measured costs, and remaining gates.
+- [E00 status](e00_status.md): verified custom-PFN, shared initialization, and real V3 evidence, plus the [five-function resource check](e00_resource_check.md).
 - [E01 status](e01_status.md): implemented portfolio-opportunity analysis, pilot diagnostics, aggregation/tie conventions, and remaining full-corpus work.
 
 The primary study covers the correctness pilot and E01–E07. Its proposed evaluation matrix contains 11,160 online runs. E08–E12 separately cover warm-up compatibility, optimizer seeds, context size, attention-head training, and a dimension extension.
 
-Common initialization and both matched five-surrogate improvement controls passed their small custom-PFN correctness pilots. Real foundation execution, full context coverage, and representative resource checks remain E00 gates. Finish those checks before committing to the full matrix.
+Common initialization and both matched five-surrogate improvement controls passed their small custom-PFN pilots. The real V3 f1/f8 pilot passed all three extractors and metrics. The next launch gate is a real 1,000-record context and a measured cluster run.
 
 The draft reports engineering evidence, with no claim of improved optimization performance. Raw results belong in `results/`, derived reports in `eval_results/`, and the manuscript remains outside ignored artifact directories.
 
 ## Inputs needed before the full study
 
-- The landscape source is now published inside CMA-ES and merged on the foundation pilot branch. Remaining user input is local Prior Labs V3 license acceptance/access; model artifacts and real prediction still need validation.
+- The landscape source and V3 weights have been verified locally. Stage the pinned CUDA runtime and licensed V3 weights for compute nodes before submitting the cluster check.
 - Agree the boundary with the separate “Adaptive CMA-ES using meta-features” paper before allocating full runs to the overlapping feature-selector matrix.
 
 ## Previous article and publication plan

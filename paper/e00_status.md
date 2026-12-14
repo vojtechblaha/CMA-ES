@@ -1,8 +1,15 @@
 # E00 pilot status
 
-**Custom-PFN plumbing, shared initialization, and matched improvement controls are validated in small pilots; E00 remains partial.** Real foundation paths, full context coverage, and representative resource checks have not passed their launch gates.
+**The f1/f8 correctness pilot passed all three real V3 feature paths and ranking metrics.** E00 remains partial until the real 1,000-row context and cluster execution are verified. See the [five-function resource check](e00_resource_check.md).
 
-## Published landscape source and local extractor probe
+The completed f1/f8 foundation report is
+`results/e00/foundation_f1_f8_c9f66e7f/report.json`. All 18 V3 evaluations
+and six custom-PFN evaluations passed on CPU at D=5. Each used a shared
+100-evaluation warm-up and 20 top-50% decisions, for 200 true evaluations.
+Every V3 decision used 10 records from the other function. Both attention
+heads passed held-out checks. The job took 39.6 minutes.
+
+## Earlier landscape source and local extractor probe
 
 On 6 December 2026, upstream main at `888f4064898fb9f1617872477d38aedcccaccf6b`
 was merged on `furdav/foundation-extractor-pilot`. The source dependency is present.
@@ -158,7 +165,4 @@ A regression test failed before the fix and passed afterward: equal training see
 
 ## Remaining E00 gates
 
-- The landscape source and isolated Python 3.11/V3 runtime are now present; dependency preflight passes there. Configure local V3 license access, then finish actual predictions, attention training, and the complete foundation pilot. Earlier preflight failures describe the old custom-PFN environment.
-- Exercise full-study context coverage and the representative f1/f8/f12/f15/f21 resource sample before freezing the study protocol or estimating the full matrix.
-
-The next implementation task is `furdav/tabpfn-pilot`: prepare an isolated Python 3.11 foundation environment and the external landscape source, then exercise actual V3 weights and all three extractors. Full-context coverage and the representative resource sample follow before the primary protocol is frozen. See the [experiment plan](experiments.md#e00-correctness-and-cost-pilot) for the complete gate definition.
+- Verify the staged cluster runtime and an actual 1,000-record context from a versioned, held-out real corpus. Use the resource check to size the first batch and measure context loading, ranking label preparation and GPU inference separately.

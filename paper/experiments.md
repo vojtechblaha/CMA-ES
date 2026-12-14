@@ -254,6 +254,11 @@ The primary planned contrasts are I_MSE against each custom ranking target, cust
 
 For each experiment retain: status; configuration ID; code/environment/corpus/checkpoint hashes; exact command; function/instance/seed manifest; start/end times; output paths; missing/failed runs; analysis command; and paper asset produced. Store raw artifacts in results/<study>/<method>, derived tables/figures in eval_results/<study>, and keep the compact manifests with the code.
 
+Create a fresh run directory before starting every attempt. Keep logs, raw
+outputs and any partial results from failed or interrupted attempts. Link each
+retry to its predecessor and keep the original files. Copy compute-node
+outputs to persistent storage before cleaning scratch.
+
 # Current implementation and next action
 
 Ranking collection, the three ranking losses, custom-PFN ranking regression, and the TabPFN/feature paths exist in the merged code. The external landscape project and its required runtime/weights still need preparing in this checkout. The current CLI supports a common control in ranking mode only; the five-surrogate improvement comparison and I_MSE require additional work. Warm-up currently occurs in feature-based runs only, so common policy initialization is another explicit prerequisite.
