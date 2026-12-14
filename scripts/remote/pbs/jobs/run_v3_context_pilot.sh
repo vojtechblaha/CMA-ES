@@ -8,6 +8,7 @@ umask 077
 project=/storage/brno2/home/furdav/CMA-ES
 commit=3c2209aa11f8001f54b0feeb1b5d070d1f205a09
 extractor=${EXTRACTOR:-ela}
+bank_pilot=${BANK_PILOT:-0}
 case "$extractor" in
     ela|deepela_medium_50d_r10|tabpfn_attention) ;;
     *) echo "Invalid EXTRACTOR: $extractor" >&2; exit 2 ;;
@@ -16,6 +17,14 @@ esac
 : "${PBS_JOBID:?Run on a PBS compute node}"
 
 base="$project/results/cluster_pilots/v3_context1000"
+if [[ "$bank_pilot" == 1 ]]; then
+    case "$extractor" in
+        ela) prior="$base/ela_26519930.pbs-m1.metacentrum.cz.oPGF6r" ;;
+        deepela_medium_50d_r10) prior="$base/deepela_medium_50d_r10_26520473.pbs-m1.metacentrum.cz.NCVerN" ;;
+        tabpfn_attention) prior="$base/tabpfn_attention_26520474.pbs-m1.metacentrum.cz.Q6Nz0U" ;;
+    esac
+    base="$project/results/cluster_pilots/v3_precomputed1000"
+fi
 mkdir -p "$base"
 out=$(mktemp -d "$base/${extractor}_${PBS_JOBID}.XXXXXX")
 echo "Persistent output: $out"
@@ -53,6 +62,13 @@ else
 fi
 printf '%s\n' "$commit" > "$out/source_commit.txt"
 cd "$SCRATCHDIR/source"
+if [[ "$bank_pilot" == 1 ]]; then
+    stage=bank_source_patch
+    cp -- "$HOME/cmaes-context-bank.patch" "$out/source.patch"
+    git apply --check "$out/source.patch"
+    git apply "$out/source.patch"
+    (cd "$out" && sha256sum source.patch > source_patch.sha256)
+fi
 
 stage=runtime_install
 curl -fsSL https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL="$SCRATCHDIR/bin" sh
@@ -103,24 +119,41 @@ run() {
 # Keep COCO observer files on persistent storage too.
 export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
 entry="$PWD/examples/run_coco_experiment.py"
-cd "$out"
-stage=collection
-for f in {1..24}; do
-    run "collect_f$f" --experiment_name bank --function_id "$f" \
-        --generate_dataset --max_generations 60 --max_true_evals 600
-done
-
-stage=training
-if [[ "$extractor" == tabpfn_attention ]]; then
+context_args=(--context_experiment bank)
+if [[ "$bank_pilot" == 1 ]]; then
+    stage=precomputed_bank_build
+    grep -qx 'exit_code=0' "$prior/status.txt"
+    grep -qx 'stage=completed' "$prior/status.txt"
+    bank_args=(--verify)
+    if [[ "$extractor" == tabpfn_attention ]]; then
+        bank_args+=(--attention)
+    fi
+    printf '%q ' "$py" "$PWD/scripts/local/build_context_banks.py" "$prior/artifacts/bank" \
+        "$out/precomputed" "${bank_args[@]}" >> "$out/commands.sh"
+    printf '\n' >> "$out/commands.sh"
+    "$py" "$PWD/scripts/local/build_context_banks.py" "$prior/artifacts/bank" "$out/precomputed" \
+        "${bank_args[@]}" > "$out/bank_build.log" 2>&1
+    context_args=(--context_experiment "$prior/artifacts/bank" --precomputed_context_root "$out/precomputed")
+else
+    cd "$out"
+    stage=collection
     for f in {1..24}; do
-        run "train_f$f" --experiment_name bank --function_id "$f" --train_decision_model \
-            --train_epochs 1 --train_steps_per_epoch 1 --train_batch_size 2 --attention_features 64
+        run "collect_f$f" --experiment_name bank --function_id "$f" \
+            --generate_dataset --max_generations 60 --max_true_evals 600
     done
+    stage=training
+    if [[ "$extractor" == tabpfn_attention ]]; then
+        for f in {1..24}; do
+            run "train_f$f" --experiment_name bank --function_id "$f" --train_decision_model \
+                --train_epochs 1 --train_steps_per_epoch 1 --train_batch_size 2 --attention_features 64
+        done
+    fi
 fi
 
+cd "$out"
 stage=evaluation
 for f in {1..24}; do
-    run "evaluate_f$f" --experiment_name online_kendall --context_experiment bank \
+    run "evaluate_f$f" --experiment_name online_kendall "${context_args[@]}" \
         --function_id "$f" --ranking_metric kendall --context_size 1000 --tabpfn_estimators 2 \
         --warmup_true_evals 100 --max_generations 11 --max_true_evals 105
     "$py" - "$f" <<'PY'

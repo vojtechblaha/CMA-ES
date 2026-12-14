@@ -1,6 +1,6 @@
 # E00 pilot status
 
-**The f1/f8 correctness pilot passed all three real V3 feature paths and ranking metrics.** E00 remains partial until the real 1,000-row context and cluster execution are verified. See the [five-function resource check](e00_resource_check.md).
+**The f1/f8 correctness pilot and the 24-fold real-context cluster pilot passed.** The cluster pilot used one Kendall decision per fold for each of the three extractors, with exactly 1,000 distinct real held-out neighbors per decision. Precomputed banks passed local parity checks. The cluster replay and production corpus remain. See the [cluster audit](e00_metacentrum_commands.md#verified-metacentrum-results) and the [five-function resource check](e00_resource_check.md).
 
 The completed f1/f8 foundation report is
 `results/e00/foundation_f1_f8_c9f66e7f/report.json`. All 18 V3 evaluations
@@ -165,4 +165,4 @@ A regression test failed before the fix and passed afterward: equal training see
 
 ## Remaining E00 gates
 
-- Verify the staged cluster runtime and an actual 1,000-record context from a versioned, held-out real corpus. Use the resource check to size the first batch and measure context loading, ranking label preparation and GPU inference separately.
+- Run the [reusable bank cluster replay](e00_metacentrum_commands.md#reusable-bank-pilot) on the already collected pilot data, then prepare the production corpus and banks. Use the resource check to size the first batch.

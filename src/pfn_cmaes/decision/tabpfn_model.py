@@ -12,6 +12,7 @@ from ..interfaces import DecisionModel
 from ..landscape_features import new_tabpfn_v3
 from ..ranking import RANKING_METRICS, ranking_distance
 from ..types import GenerationState, SurrogateDecision
+from .precomputed_context import load_context_bank
 
 
 class LandscapeContextBank:
@@ -32,6 +33,7 @@ class LandscapeContextBank:
         common_evolution_control: dict,
         ranking_metric: str,
         context_size: int = 1000,
+        precomputed: Path | None = None,
     ):
         if context_size < 1 or ranking_metric not in RANKING_METRICS:
             raise ValueError("Invalid context size or ranking metric.")
@@ -40,6 +42,36 @@ class LandscapeContextBank:
         self.excluded_function = excluded_function
         self.dimension = dimension
         self.ranking_metric = ranking_metric
+        if precomputed is None:
+            rows, targets, ids = self._raw_rows(root, feature_protocol, common_evolution_control)
+            self.feature_names = sorted(set().union(*(row.keys() for row in rows)))
+            values = self._matrix(rows)
+        else:
+            self.feature_names, values, targets, ids = load_context_bank(
+                precomputed,
+                excluded_function=excluded_function,
+                surrogate_names=self.surrogate_names,
+                feature_protocol=feature_protocol,
+                common_evolution_control=common_evolution_control,
+                ranking_metric=ranking_metric,
+            )
+            values[~np.isfinite(values)] = np.nan
+        # All-missing columns are dropped using context data only.
+        keep = np.any(np.isfinite(values), axis=0)
+        if not keep.any():
+            raise ValueError("Context has no finite landscape features.")
+        self.feature_names = [name for name, valid in zip(self.feature_names, keep, strict=True) if valid]
+        values = values[:, keep]
+        self.medians = np.nanmedian(values, axis=0)
+        values = np.where(np.isfinite(values), values, self.medians)
+        self.mean = values.mean(axis=0)
+        self.scale = values.std(axis=0)
+        self.scale[self.scale < 1e-12] = 1.0
+        self.x = (values - self.mean) / self.scale
+        self.y = np.asarray(targets, dtype=float)
+        self.ids = ids
+
+    def _raw_rows(self, root: Path, feature_protocol: dict, common_evolution_control: dict) -> tuple[list, list, list]:
         rows, targets, ids = [], [], []
         for path in sorted(Path(root).glob("f*_i*_d*_s*/dataset.jsonl")):
             with path.open(encoding="utf-8") as stream:
@@ -47,7 +79,7 @@ class LandscapeContextBank:
                     if not line.strip():
                         continue
                     record = json.loads(line)
-                    if record["function_id"] == excluded_function:
+                    if record["function_id"] == self.excluded_function:
                         continue
                     features = record.get("landscape_features")
                     if record.get("prediction_target") != "ranking" or features is None:
@@ -59,11 +91,11 @@ class LandscapeContextBank:
                         raise ValueError(f"Feature protocol mismatch in {path}:{line_number}")
                     if record["metadata"].get("common_evolution_control") != common_evolution_control:
                         raise ValueError(f"Evolution control mismatch in {path}:{line_number}")
-                    if set(record["surrogate_ranks"]) != set(surrogate_names):
+                    if set(record["surrogate_ranks"]) != set(self.surrogate_names):
                         raise ValueError(f"Surrogate portfolio mismatch in {path}:{line_number}")
                     target = [
-                        ranking_distance(record["true_ranks"], record["surrogate_ranks"][name], ranking_metric)
-                        for name in surrogate_names
+                        ranking_distance(record["true_ranks"], record["surrogate_ranks"][name], self.ranking_metric)
+                        for name in self.surrogate_names
                     ]
                     if not isinstance(features, dict) or not features:
                         raise ValueError(f"Malformed landscape features in {path}:{line_number}")
@@ -79,23 +111,8 @@ class LandscapeContextBank:
                         }
                     )
         if not rows:
-            raise ValueError(f"No eligible landscape records in {root}, excluding function {excluded_function}.")
-        self.feature_names = sorted(set().union(*(row.keys() for row in rows)))
-        values = self._matrix(rows)
-        # All-missing columns are dropped using context data only.
-        keep = np.any(np.isfinite(values), axis=0)
-        if not keep.any():
-            raise ValueError("Context has no finite landscape features.")
-        self.feature_names = [name for name, valid in zip(self.feature_names, keep, strict=True) if valid]
-        values = values[:, keep]
-        self.medians = np.nanmedian(values, axis=0)
-        values = np.where(np.isfinite(values), values, self.medians)
-        self.mean = values.mean(axis=0)
-        self.scale = values.std(axis=0)
-        self.scale[self.scale < 1e-12] = 1.0
-        self.x = (values - self.mean) / self.scale
-        self.y = np.asarray(targets, dtype=float)
-        self.ids = ids
+            raise ValueError(f"No eligible landscape records in {root}, excluding function {self.excluded_function}.")
+        return rows, targets, ids
 
     def _matrix(self, rows: list[dict]) -> np.ndarray:
         values = np.asarray([[row.get(name, np.nan) for name in self.feature_names] for row in rows], dtype=float)

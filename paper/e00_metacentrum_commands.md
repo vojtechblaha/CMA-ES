@@ -49,5 +49,77 @@ qsub -v EXTRACTOR=tabpfn_attention ~/run_v3_context_pilot.sh
 The wrapper saves commands, logs, outputs, installed package versions, and
 partial results directly under the persistent experiment directory. The private
 token is read only during V3 download and CUDA preflight. The weights and
-dependency caches stay in scratch. The live scheduler and Linux CUDA runtime
-still need verification on the first allocated node.
+dependency caches stay in scratch.
+
+## Verified MetaCentrum results
+
+MetaCentrum job `26519930.pbs-m1.metacentrum.cz` completed with exit code 0
+on an NVIDIA L40 with Python 3.11.18 and PyTorch 2.5.1+cu121. The V3
+checkpoint hash check passed. The reported `context_checks.jsonl` contains
+24 lines, one for each successful held-out fold using exactly 1,000 distinct
+real neighbors. The persistent output directory is
+`/storage/brno2/home/furdav/CMA-ES/results/cluster_pilots/v3_context1000/ela_26519930.pbs-m1.metacentrum.cz.oPGF6r`.
+This verifies the ELA path on MetaCentrum at the pilot budget of one
+Kendall decision per fold.
+
+DeepELA job `26520473.pbs-m1.metacentrum.cz` and attention job
+`26520474.pbs-m1.metacentrum.cz` also completed with exit code 0. Their
+persistent directories are `deepela_medium_50d_r10_26520473.pbs-m1.metacentrum.cz.NCVerN`
+and `tabpfn_attention_26520474.pbs-m1.metacentrum.cz.Q6Nz0U` under the same root.
+The audit verified functions 1–24, exactly 1,000 neighbors, and 105 true
+evaluations per fold for all three jobs. A local copy of the compact audit is
+`results/e00/metacentrum_v3_context1000/context_checks.json`.
+
+## Reusable bank pilot
+
+Local validation matched feature schemas, imputation, scaling, labels, source
+row identities, distances, and neighbor order in 45 five-function checks
+across the three extractors and metrics. The evaluation CLI also replayed
+three real f21 V3 decisions per extractor with matching neighbors, scores,
+and selections. A separate local comparison used the saved cluster f21
+inputs. For each extractor and metric it selected the same 1,000 neighbors
+from the original pool of 1,092. This small pool loaded in 8–26 ms from
+the built bank versus 3.6–9.6 s from raw JSONL on the local workstation.
+These are bank-loading times. The bank still calculates fold-specific
+imputation and scaling after excluding the held-out function.
+
+The reports, banks, raw inputs, replay logs, and the earlier failed attempts
+are kept under `results/e00/precomputed_context_pilot_20261215*`.
+
+The next PBS jobs read the completed pilot collections and the saved attention
+heads. They build reusable banks with all three sets of ranking labels, compare
+the raw and precomputed loaders for each fold and metric, then replay one
+Kendall decision per fold with exactly 1,000 real neighbors. Each attempt saves
+its banks, source patch, timings, logs, and outputs in a fresh directory.
+
+From your local CMA-ES terminal:
+
+```powershell
+scp scripts/remote/pbs/jobs/run_v3_context_pilot.sh results/e00/precomputed_context_pilot_20261215_retry1/cmaes-context-bank.patch furdav@skirit.metacentrum.cz:
+```
+
+In the MetaCentrum terminal, using the existing V3 token setup:
+
+```bash
+qsub -v BANK_PILOT=1 ~/run_v3_context_pilot.sh
+qsub -v BANK_PILOT=1,EXTRACTOR=deepela_medium_50d_r10 ~/run_v3_context_pilot.sh
+qsub -v BANK_PILOT=1,EXTRACTOR=tabpfn_attention ~/run_v3_context_pilot.sh
+```
+
+Results are under `~/CMA-ES/results/cluster_pilots/v3_precomputed1000`.
+Each pilot passes with `exit_code=0`, `stage=completed`, a passing
+`precomputed/build_report.json`, and 24 lines in `context_checks.jsonl`.
+The jobs apply the uploaded patch to the pinned scratch source. The MetaCentrum
+checkout does not need a pull.
+
+For a future corpus, run the builder in the pinned experiment environment:
+
+```bash
+python scripts/local/build_context_banks.py SOURCE_BANK NEW_OUTPUT_DIR
+python scripts/local/build_context_banks.py ATTENTION_SOURCE_BANK NEW_ATTENTION_OUTPUT_DIR --attention
+```
+
+Keep the original context experiment for the feature protocol and attention
+checkpoint. Add `--precomputed_context_root NEW_OUTPUT_DIR` to an evaluation
+command to select its built bank. The attention builder organizes banks by
+checkpoint digest, and the evaluation resolves the matching fold automatically.

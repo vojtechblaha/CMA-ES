@@ -102,6 +102,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Experiment containing the feature/ranking bank; defaults to experiment_name.",
     )
+    parser.add_argument(
+        "--precomputed_context_root",
+        type=Path,
+        help="Directory holding a built context bank, including attention_context/ for attention folds.",
+    )
     parser.add_argument("--context_size", type=int, default=1000)
     parser.add_argument("--tabpfn_estimators", type=int, default=2)
     parser.add_argument(
@@ -183,6 +188,10 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error("--model_type tabpfn_v3 requires --prediction_target ranking")
     if args.context_size < 1 or args.tabpfn_estimators < 1:
         parser.error("context_size and tabpfn_estimators must be positive")
+    if args.precomputed_context_root is not None and (
+        args.model_type != "tabpfn_v3" or args.generate_dataset or args.train_decision_model
+    ):
+        parser.error("--precomputed_context_root is only used for TabPFN V3 evaluation")
     if not isinstance(args.evolution_control_kwargs, dict):
         parser.error("--evolution_control_kwargs must be a JSON object")
     if args.collect_improvement_labels and (not args.generate_dataset or args.prediction_target != "ranking"):
@@ -621,15 +630,20 @@ def build_or_load_decision_model(
         return RoundRobinDecisionModel(start_offset=args.round_robin_offset)
 
     if args.model_type == "tabpfn_v3":
+        from pfn_cmaes.decision.precomputed_context import BANK_FILENAME
         from pfn_cmaes.decision.tabpfn_model import LandscapeContextBank, TabPFNV3DecisionModel
 
         if feature_extractor is None:
             raise ValueError("TabPFNv3 requires a landscape feature extractor.")
         context_root = args.output_dir / (args.context_experiment or args.experiment_name)
+        precomputed_root = args.precomputed_context_root
         if args.feature_extractor == "tabpfn_attention":
             from pfn_cmaes.training.attention_trainer import attention_bank_root
 
             context_root = attention_bank_root(context_root, feature_extractor.protocol)
+            if precomputed_root is not None:
+                precomputed_root = attention_bank_root(precomputed_root, feature_extractor.protocol)
+        bank_path = precomputed_root / BANK_FILENAME if precomputed_root is not None else None
         bank = LandscapeContextBank(
             context_root,
             dimension=args.dimension,
@@ -639,7 +653,10 @@ def build_or_load_decision_model(
             common_evolution_control=common_control_metadata(specs_from_args(args), args.prediction_target),
             ranking_metric=args.ranking_metric,
             context_size=args.context_size,
+            precomputed=bank_path,
         )
+        if bank_path is not None:
+            print(f"[tabpfn_v3] precomputed context: {bank_path}")
         print(f"[tabpfn_v3] context pool={len(bank.x)}, excluded_function={args.function_id}, k={args.context_size}")
         return TabPFNV3DecisionModel(bank, device=args.device, seed=args.seed, n_estimators=args.tabpfn_estimators)
 
