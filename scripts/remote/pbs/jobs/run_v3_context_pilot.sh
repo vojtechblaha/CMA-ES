@@ -27,13 +27,17 @@ trap 'exit 143' TERM
 trap 'exit 130' INT
 
 export TABPFN_NO_BROWSER=1
-export TABPFN_MODEL_CACHE_DIR=/storage/brno2/home/furdav/.cache/cmaes-v3-models
+export TABPFN_MODEL_CACHE_DIR="$SCRATCHDIR/tabpfn-models"
+export HF_HOME="$SCRATCHDIR/hf-cache" XDG_CACHE_HOME="$SCRATCHDIR/cache" TMPDIR="$SCRATCHDIR"
 unset TABPFN_TOKEN
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONUTF8=1
 export UV_CACHE_DIR="$SCRATCHDIR/uv-cache" UV_PYTHON_INSTALL_DIR="$SCRATCHDIR/uv-python"
-weight=tabpfn-v3-regressor-v3_default.ckpt
-(cd "$TABPFN_MODEL_CACHE_DIR" && printf '%s  %s\n' \
-    311ce18d97e9533d8585eaadafe040fbdd8070533209ed8696641dadc97a7301 "$weight" | sha256sum -c -)
+token_file=/storage/brno2/home/furdav/.config/cmaes-v3/token
+if [[ ! -f "$token_file" || -L "$token_file" || ! -O "$token_file" || $(stat -c '%a' "$token_file") != 600 ]]; then
+    echo 'Run bash ~/setup_v3_access.sh on MetaCentrum before submitting.' >&2
+    exit 1
+fi
+mkdir -p "$TABPFN_MODEL_CACHE_DIR"
 nvidia-smi > "$out/nvidia-smi.txt"
 
 git clone --no-checkout --depth 1 --branch furdav/foundation-extractor-pilot \
@@ -59,8 +63,8 @@ if [[ "$extractor" == deepela_medium_50d_r10 ]]; then
 fi
 "$uv" pip freeze --python "$py" > "$out/packages.txt"
 
-stage=cuda_preflight
-"$py" - <<'PY'
+stage=download_and_cuda_preflight
+TABPFN_TOKEN=$(<"$token_file") "$py" - <<'PY'
 import numpy as np
 import torch
 from pfn_cmaes.landscape_features import new_tabpfn_v3
@@ -71,6 +75,12 @@ model = new_tabpfn_v3(device="cuda", seed=42, n_estimators=2)
 model.fit(x, np.sin(x[:, 0]))
 assert np.isfinite(model.predict(x[:2] + 0.5)).all()
 PY
+weight=tabpfn-v3-regressor-v3_default.ckpt
+(
+    cd "$TABPFN_MODEL_CACHE_DIR"
+    printf '%s  %s\n' 311ce18d97e9533d8585eaadafe040fbdd8070533209ed8696641dadc97a7301 "$weight" | sha256sum -c -
+    sha256sum "$weight" > "$out/model.sha256"
+)
 
 common=(--output_dir "$out/artifacts" --dimension 5 --instances_start 1 --instances_end 1
         --seed 42 --pop_size 10 --model_type tabpfn_v3 --prediction_target ranking
