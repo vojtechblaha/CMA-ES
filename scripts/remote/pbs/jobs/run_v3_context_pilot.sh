@@ -40,15 +40,21 @@ fi
 mkdir -p "$TABPFN_MODEL_CACHE_DIR"
 nvidia-smi > "$out/nvidia-smi.txt"
 
-git clone --no-checkout --depth 1 --branch furdav/foundation-extractor-pilot \
-    https://github.com/vojtechblaha/CMA-ES.git "$SCRATCHDIR/source"
-cd "$SCRATCHDIR/source"
-if ! git cat-file -e "$commit^{commit}" 2>/dev/null; then
-    git fetch --depth 1 origin "$commit"
+stage=source
+mkdir "$SCRATCHDIR/source"
+if git -C "$project" cat-file -e "$commit^{commit}" 2>/dev/null; then
+    git -C "$project" archive --format=tar "$commit" | tar -xf - -C "$SCRATCHDIR/source"
+    printf 'existing clone: %s\n' "$project" > "$out/source_origin.txt"
+else
+    git -C "$SCRATCHDIR/source" init --quiet
+    git -C "$SCRATCHDIR/source" fetch --depth 1 https://github.com/vojtechblaha/CMA-ES.git "$commit"
+    git -C "$SCRATCHDIR/source" checkout --detach "$commit"
+    printf '%s\n' 'GitHub: vojtechblaha/CMA-ES' > "$out/source_origin.txt"
 fi
-git checkout --detach "$commit"
-git rev-parse HEAD > "$out/source_commit.txt"
+printf '%s\n' "$commit" > "$out/source_commit.txt"
+cd "$SCRATCHDIR/source"
 
+stage=runtime_install
 curl -fsSL https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL="$SCRATCHDIR/bin" sh
 uv="$SCRATCHDIR/bin/uv"
 "$uv" --version > "$out/uv_version.txt"

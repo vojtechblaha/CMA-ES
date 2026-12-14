@@ -10,6 +10,9 @@ for this pilot. The local f1/f8 correctness run already covered all metrics.
 
 From the local CMA-ES repository, copy the two scripts. The job downloads V3
 weights directly to compute-node scratch and verifies the checkpoint hash.
+It reads the pinned commit from the existing MetaCentrum clone when available
+and fetches that commit from GitHub otherwise. Both paths stage source in
+scratch and keep the existing checkout and its results intact.
 
 ```powershell
 scp scripts/remote/pbs/jobs/setup_v3_access.sh scripts/remote/pbs/jobs/run_v3_context_pilot.sh furdav@skirit.metacentrum.cz:
