@@ -26,7 +26,13 @@ def test_readme_foundation_commands(tmp_path):
     )
     commands = [shlex.split(line) for line in section.splitlines() if line.startswith("python examples/")]
     assert len(commands) == 9
-    env = {**os.environ, "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "PYTHONUTF8": "1"}
+    env = {
+        **os.environ,
+        "OMP_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1",
+        "PYTHONUTF8": "1",
+        "TABPFN_NO_BROWSER": "1",
+    }
     for i, command in enumerate(commands):
         command[:2] = [sys.executable, str(root / command[1])]
         command += ["--output_dir", str(tmp_path / "results")]

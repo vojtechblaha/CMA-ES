@@ -43,3 +43,7 @@ node_modules/
 
 # OS
 .DS_Store
+
+# Local paper notes
+paper/
+HANDOVER.md

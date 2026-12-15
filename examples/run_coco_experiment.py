@@ -29,7 +29,13 @@ from pfn_cmaes.decision.pfn_model import (
 from pfn_cmaes.interfaces import DecisionModel
 from pfn_cmaes.landscape_features import FEATURE_EXTRACTORS, LandscapeFeatureExtractor
 from pfn_cmaes.optimizers.cmaes import PyCMAOptimizerBackend
-from pfn_cmaes.ranking import PREDICTION_TARGETS, RANKING_METRICS, checkpoint_filename
+from pfn_cmaes.ranking import (
+    MATCHED_CONTROL,
+    MATCHED_IMPROVEMENT_TARGETS,
+    PREDICTION_TARGETS,
+    RANKING_METRICS,
+    checkpoint_filename,
+)
 from pfn_cmaes.stubs.decision_models import (
     PFNBackboneConfig,
     SetConditionedPFNBackbone,
@@ -68,9 +74,20 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--max_true_evals", type=int, default=500)
     parser.add_argument("--sigma0", type=float, default=2.0)
     parser.add_argument("--pop_size", type=int, default=10)
+    parser.add_argument(
+        "--warmup_true_evals",
+        type=int,
+        default=0,
+        help="Budgeted all-true initialization; a multiple of pop_size. Zero preserves legacy behavior.",
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--generate_dataset", action="store_true")
     mode.add_argument("--train_decision_model", action="store_true")
+    parser.add_argument(
+        "--collect_improvement_labels",
+        action="store_true",
+        help="Add matched utility labels to ranking collection on identical states.",
+    )
     parser.add_argument("--prediction_target", choices=PREDICTION_TARGETS, default="improvement")
     parser.add_argument("--model_type", choices=("custom_pfn", "tabpfn_v3"), default="custom_pfn")
     parser.add_argument("--feature_extractor", choices=FEATURE_EXTRACTORS, default="ela")
@@ -84,6 +101,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--context_experiment",
         default=None,
         help="Experiment containing the feature/ranking bank; defaults to experiment_name.",
+    )
+    parser.add_argument(
+        "--precomputed_context_root",
+        type=Path,
+        help="Directory holding a built context bank, including attention_context/ for attention folds.",
     )
     parser.add_argument("--context_size", type=int, default=1000)
     parser.add_argument("--tabpfn_estimators", type=int, default=2)
@@ -158,13 +180,25 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--device", type=str, default="cpu")
 
     args = parser.parse_args(argv)
+    if args.warmup_true_evals < 0 or (
+        args.warmup_true_evals and (args.pop_size <= 0 or args.warmup_true_evals % args.pop_size)
+    ):
+        parser.error("--warmup_true_evals must be non-negative and a multiple of --pop_size")
     if args.model_type == "tabpfn_v3" and args.prediction_target != "ranking":
         parser.error("--model_type tabpfn_v3 requires --prediction_target ranking")
     if args.context_size < 1 or args.tabpfn_estimators < 1:
         parser.error("context_size and tabpfn_estimators must be positive")
+    if args.precomputed_context_root is not None and (
+        args.model_type != "tabpfn_v3" or args.generate_dataset or args.train_decision_model
+    ):
+        parser.error("--precomputed_context_root is only used for TabPFN V3 evaluation")
     if not isinstance(args.evolution_control_kwargs, dict):
         parser.error("--evolution_control_kwargs must be a JSON object")
-    if args.prediction_target != "ranking" and (args.evolution_control or args.evolution_control_kwargs):
+    if args.collect_improvement_labels and (not args.generate_dataset or args.prediction_target != "ranking"):
+        parser.error("--collect_improvement_labels requires --generate_dataset --prediction_target ranking")
+    if args.generate_dataset and args.prediction_target in MATCHED_IMPROVEMENT_TARGETS:
+        parser.error("Collect --prediction_target ranking --collect_improvement_labels, then train a matched target")
+    if args.prediction_target == "improvement" and (args.evolution_control or args.evolution_control_kwargs):
         parser.error("Common evolution control options require --prediction_target ranking")
     if args.prediction_target != "ranking" and args.ranking_metric != "kendall":
         parser.error("--ranking_metric requires --prediction_target ranking")
@@ -201,7 +235,7 @@ COMMON_CONTROLS = {
 
 
 def common_control_metadata(specs: Sequence[SurrogateSpec], prediction_target: str) -> dict | None:
-    if prediction_target != "ranking":
+    if prediction_target == "improvement":
         return None
     return {"class": specs[0].evolution_control_cls.__name__, "kwargs": dict(specs[0].evolution_control_kwargs)}
 
@@ -359,10 +393,14 @@ def build_surrogate_specs(
 
     if prediction_target == "improvement":
         return specs
-    if prediction_target != "ranking":
+    if prediction_target not in PREDICTION_TARGETS:
         raise ValueError(f"Unknown prediction target: {prediction_target!r}")
     control_cls, defaults = COMMON_CONTROLS[evolution_control]
     kwargs = {**defaults, **(evolution_control_kwargs or {})}
+    if prediction_target in MATCHED_IMPROVEMENT_TARGETS and (
+        control_cls.__name__ != MATCHED_CONTROL["class"] or kwargs != MATCHED_CONTROL["kwargs"]
+    ):
+        raise ValueError("Matched improvement requires top_fraction with fraction 0.5.")
     control_cls(**kwargs)  # Validate constructor parameters before any expensive work.
     # GP appears twice and real_only reuses LocalLinear in the original portfolio.
     model_names = {
@@ -503,6 +541,15 @@ def build_trained_pfn_decision_model(
     checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=True)
     if checkpoint.get("prediction_target", "improvement") != prediction_target:
         raise ValueError("Checkpoint prediction target does not match --prediction_target.")
+    if prediction_target in MATCHED_IMPROVEMENT_TARGETS:
+        if (
+            checkpoint.get("common_evolution_control") != common_evolution_control
+            or common_evolution_control != MATCHED_CONTROL
+        ):
+            raise ValueError("Checkpoint evolution control does not match the matched protocol.")
+        expected_mode = "improvement_mse" if prediction_target == "improvement_mse" else "multilabel_bce"
+        if checkpoint.get("training_mode") != expected_mode:
+            raise ValueError("Checkpoint training formulation does not match prediction target.")
     if prediction_target == "ranking":
         if checkpoint.get("ranking_metric") != ranking_metric:
             raise ValueError("Checkpoint metric does not match --ranking_metric.")
@@ -583,15 +630,20 @@ def build_or_load_decision_model(
         return RoundRobinDecisionModel(start_offset=args.round_robin_offset)
 
     if args.model_type == "tabpfn_v3":
+        from pfn_cmaes.decision.precomputed_context import BANK_FILENAME
         from pfn_cmaes.decision.tabpfn_model import LandscapeContextBank, TabPFNV3DecisionModel
 
         if feature_extractor is None:
             raise ValueError("TabPFNv3 requires a landscape feature extractor.")
         context_root = args.output_dir / (args.context_experiment or args.experiment_name)
+        precomputed_root = args.precomputed_context_root
         if args.feature_extractor == "tabpfn_attention":
             from pfn_cmaes.training.attention_trainer import attention_bank_root
 
             context_root = attention_bank_root(context_root, feature_extractor.protocol)
+            if precomputed_root is not None:
+                precomputed_root = attention_bank_root(precomputed_root, feature_extractor.protocol)
+        bank_path = precomputed_root / BANK_FILENAME if precomputed_root is not None else None
         bank = LandscapeContextBank(
             context_root,
             dimension=args.dimension,
@@ -601,7 +653,10 @@ def build_or_load_decision_model(
             common_evolution_control=common_control_metadata(specs_from_args(args), args.prediction_target),
             ranking_metric=args.ranking_metric,
             context_size=args.context_size,
+            precomputed=bank_path,
         )
+        if bank_path is not None:
+            print(f"[tabpfn_v3] precomputed context: {bank_path}")
         print(f"[tabpfn_v3] context pool={len(bank.x)}, excluded_function={args.function_id}, k={args.context_size}")
         return TabPFNV3DecisionModel(bank, device=args.device, seed=args.seed, n_estimators=args.tabpfn_estimators)
 
@@ -625,8 +680,10 @@ def build_or_load_decision_model(
             common_evolution_control=common_control_metadata(specs_from_args(args), args.prediction_target),
         )
 
-    if args.prediction_target == "ranking":
-        raise FileNotFoundError(f"Ranking checkpoint not found: {checkpoint_path}. Run --train_decision_model first.")
+    if args.prediction_target != "improvement":
+        raise FileNotFoundError(
+            f"{args.prediction_target} checkpoint not found: {checkpoint_path}. Run --train_decision_model first."
+        )
     print("[decision_model] checkpoint not found, falling back to dummy backbone")
     return build_dummy_pfn_decision_model(
         dimension=args.dimension,
@@ -684,6 +741,7 @@ def build_experiment_config(args: argparse.Namespace) -> ExperimentConfig:
         max_generations=args.max_generations,
         max_true_evals=args.max_true_evals,
         target_f=None,
+        warmup_true_evals=args.warmup_true_evals,
     )
 
     x0 = np.zeros(args.dimension, dtype=float)
@@ -705,7 +763,11 @@ def build_experiment_config(args: argparse.Namespace) -> ExperimentConfig:
         },
         surrogate_specs=surrogate_specs,
         decision_model=decision_model,
-        dataset=DatasetConfig(generate_dataset=args.generate_dataset, prediction_target=args.prediction_target),
+        dataset=DatasetConfig(
+            generate_dataset=args.generate_dataset,
+            prediction_target=args.prediction_target,
+            collect_improvement_labels=args.collect_improvement_labels,
+        ),
         logging=LoggingConfig(
             output_dir=args.output_dir,
             enable_coco_postprocessing=not (args.skip_coco_postprocessing or args.no_coco_postprocessing),

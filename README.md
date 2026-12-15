@@ -192,6 +192,70 @@ changes. The existing uncertainty-control fallback for models without uncertaint
 Use the same control and kwargs at generation, training and testing; metadata checks reject
 incompatible datasets/checkpoints. Use separate experiment names for different controls.
 
+### Shared online initialization
+
+For the new study, add `--warmup_true_evals 100 --pop_size 10` to every online
+evaluation command, including fixed, random, round-robin, and learned selectors.
+The first ten populations use pure CMA-ES: every candidate is truly evaluated,
+with no selector queries or surrogate predictions. These 100 evaluations count
+inside `--max_true_evals`. With `top_fraction` at 0.5, subsequent populations use
+five true evaluations. Warm-up logs have `surrogate_name: null`, empty decision
+scores, and `decision_metadata.warmup: true`; summaries record requested, required,
+and actual warm-up counts. Model/checkpoint loading still happens at startup.
+
+The argument must be non-negative and a multiple of the population size. When
+enabled, a run stops before an update that cannot fit its remaining true budget;
+it never shrinks the population or changes the control fraction to use a remainder.
+For controls other than `EvaluateTopFraction`, the guard conservatively reserves
+a full population and can leave more budget unused. Feature-based selectors also
+require at least 100 preceding true observations. Round robin and random policies
+keep their existing absolute-generation indexing; the first post-warm-up decision
+has generation index ten in this protocol.
+
+The default is zero, preserving the previous custom-PFN initialization and the
+feature path's automatic warm-up. Dataset collection remains an all-true trajectory
+and ignores this online initialization setting. Use separate output experiment
+names for warm-up and legacy runs because JSONL logs append.
+
+### Matched improvement controls
+
+Collect ranking and improvement labels together for a controlled target comparison:
+
+```bash
+python examples/run_coco_experiment.py --experiment_name matched_targets --prediction_target ranking --evolution_control top_fraction --collect_improvement_labels --generate_dataset --function_id 1 --dimension 5 --instances_start 1 --instances_end 1 --seed 42 --pop_size 10 --max_generations 20 --max_true_evals 200
+```
+
+Repeat collection for the other training functions before training held-out folds.
+Each joint record contains candidate-aligned ranks plus improvement utilities for
+the same five surrogates and state. A utility is the positive improvement of the
+best point in a cloned optimizer's next population over the preceding incumbent,
+divided by five. Current-population truth is reused; each eligible state costs
+another 50 offline objective calls for five ten-point look-ahead populations.
+The initial empty-history record has no eligible utility labels.
+
+Auxiliary labeling restores NumPy's random state and uses common draws across
+actions. It bypasses the trajectory's feature recorder and does not advance its
+history or true-evaluation budget. Its actual calls are logged separately as
+`auxiliary_true_evaluations` in dataset metadata and run summaries. A collection
+COCO observer sees both trajectory and auxiliary calls, so collection traces are
+not online benchmark results. This reuse protocol assumes noiseless objectives.
+
+Train on the joint corpus using `--prediction_target improvement_bce` for I_BCE
+or `--prediction_target improvement_mse` for I_MSE. Both require the five-model
+portfolio and top fraction 0.5. I_BCE retains the previous positive-label rule
+and BCE selection behavior. I_MSE predicts one minus statewise min–max utility,
+with zero loss for all actions when utilities are equal; it uses sigmoid MSE and
+exact minimum selection, like ranking regression. All five formulations exclude
+the held-out function and consume the same eligible records. Invalid or missing
+joint utility labels fail matched training visibly.
+
+Use the same target at evaluation and add `--warmup_true_evals 100`. Matched
+checkpoints have distinct `_improvement_bce.pt` and `_improvement_mse.pt` suffixes;
+missing or incompatible checkpoints fail without a dummy fallback. The original
+`--prediction_target improvement` still uses its seven bundles and old filenames.
+The [matched-controls pilot](scripts/README.md#matched-target-pilot) exercises the
+complete collection, training, and evaluation path.
+
 ### Reproducible small runs
 
 Run from the repository root using a Python environment with this package installed. These
@@ -330,7 +394,9 @@ sets the default inference ensemble size.
 
 ### Foundation dependencies
 
-Use Python 3.11. The current workspace's `.venv` is configured and tested. For a new environment:
+Use a separate Python 3.11 environment. The local foundation pilot uses
+`tmp/foundation-venv`; the existing `.venv` remains the custom-PFN environment.
+With the Python 3.11 environment activated:
 
 ```shell
 python -m pip install -r requirements-tabpfn-v3.txt
@@ -345,8 +411,12 @@ install `landscape_analysis/requirements-unified.txt` into this environment: it 
 `landscape_analysis/` must be present, or pass its location with `--landscape_project_dir`.
 DeepELA's upstream revision tested here is `c0368677461f96a17536111ee947bf111e8b8425`.
 Its implementation/checkpoint fingerprint is included in the saved feature protocol.
-TabPFNv3 weights must be cached or accessible through your configured Prior Labs account;
-no token is needed when the weights are already available locally, as in this workspace.
+TabPFNv3 weights must be cached or accessible through your configured Prior Labs account.
+The current local pilot reached a license gate; V3 prediction has not passed here.
+Complete the V3 license acceptance yourself at https://ux.priorlabs.ai/account/licenses
+and configure the account locally. Do not put API keys in Git or experiment logs.
+Automated E00 commands and the opt-in foundation smoke test set
+`TABPFN_NO_BROWSER=1`: unavailable access fails visibly without opening a browser.
 
 ### Foundation smoke commands
 

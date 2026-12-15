@@ -12,7 +12,18 @@ from torch import nn
 from torch.utils.data import DataLoader, IterableDataset
 
 from ..decision.pfn_model import PFNDecisionConfig, PFNStateFeaturizer
-from ..ranking import PREDICTION_TARGETS, RANKING_METRICS, checkpoint_filename, ranking_distance, validate_ranks
+from ..ranking import (
+    MATCHED_CONTROL,
+    MATCHED_IMPROVEMENT_TARGETS,
+    MATCHED_UTILITY_PROTOCOL,
+    PREDICTION_TARGETS,
+    RANKING_METRICS,
+    REGRESSION_TARGETS,
+    checkpoint_filename,
+    improvement_losses,
+    ranking_distance,
+    validate_ranks,
+)
 from ..stubs.decision_models import PFNBackboneConfig, SetConditionedPFNBackbone
 from ..types import GenerationState
 
@@ -37,7 +48,18 @@ def _is_valid_record(
     surrogate_names: Sequence[str],
     prediction_target: str = "improvement",
 ) -> bool:
-    if record.get("prediction_target", "improvement") != prediction_target:
+    if prediction_target in MATCHED_IMPROVEMENT_TARGETS:
+        metadata = record.get("metadata", {})
+        labels = metadata.get("matched_improvement", {})
+        if (
+            not _is_valid_record(record, surrogate_names, "ranking")
+            or labels.get("protocol") != MATCHED_UTILITY_PROTOCOL
+            or labels.get("eligible") is not True
+            or metadata.get("common_evolution_control") != MATCHED_CONTROL
+            or tuple(record.get("surrogate_scores", {})) != tuple(surrogate_names)
+        ):
+            return False
+    elif record.get("prediction_target", "improvement") != prediction_target:
         return False
     history_x = np.asarray(record.get("history_x", []), dtype=np.float32)
     history_y = np.asarray(record.get("history_y", []), dtype=np.float32)
@@ -81,6 +103,8 @@ def _is_valid_record(
         if name not in surrogate_scores:
             return False
         if not _is_finite_scalar(surrogate_scores[name]):
+            return False
+        if prediction_target in MATCHED_IMPROVEMENT_TARGETS and float(surrogate_scores[name]) < 0:
             return False
 
     return True
@@ -154,6 +178,8 @@ def _build_targets(
             ],
             dtype=np.float32,
         )
+    if config.prediction_target == "improvement_mse":
+        return improvement_losses([record["surrogate_scores"][name] for name in surrogate_names]).astype(np.float32)
     return _build_multilabel_targets(
         surrogate_scores=record["surrogate_scores"],
         surrogate_names=surrogate_names,
@@ -221,9 +247,11 @@ def _iter_valid_training_records(
                     continue
 
                 if not _is_valid_record(rec, surrogate_names, prediction_target):
+                    if prediction_target in MATCHED_IMPROVEMENT_TARGETS and rec.get("history_y"):
+                        raise ValueError(f"Invalid or missing matched utility labels: {dataset_file}")
                     skipped_invalid += 1
                     continue
-                if prediction_target == "ranking" and common_evolution_control is not None:
+                if prediction_target != "improvement" and common_evolution_control is not None:
                     if rec.get("metadata", {}).get("common_evolution_control") != common_evolution_control:
                         raise ValueError(
                             f"Dataset evolution control does not match training configuration: {dataset_file}"
@@ -495,7 +523,7 @@ def _print_streaming_target_statistics(
         prediction_target=training_config.prediction_target,
         common_evolution_control=training_config.common_evolution_control,
     ):
-        if training_config.prediction_target == "ranking":
+        if training_config.prediction_target in REGRESSION_TARGETS:
             distances = _build_targets(rec, surrogate_names, training_config)
             oracle_counts[surrogate_names[int(np.argmin(distances))]] += 1
             total += 1
@@ -521,8 +549,8 @@ def _print_streaming_target_statistics(
     for name in surrogate_names:
         print(f"  - {name}: {oracle_counts[name]}")
 
-    if training_config.prediction_target == "ranking":
-        print(f"[train_decision_model] regression target: {training_config.ranking_metric} distance (lower is better)")
+    if training_config.prediction_target in REGRESSION_TARGETS:
+        print(f"[train_decision_model] regression target: {training_config.prediction_target} (lower is better)")
         return
     print("[train_decision_model] multi-label positive counts:")
     for name in surrogate_names:
@@ -621,7 +649,9 @@ def train_decision_model(
         device=device,
     )
     criterion = (
-        nn.MSELoss() if training_config.prediction_target == "ranking" else nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+        nn.MSELoss()
+        if training_config.prediction_target in REGRESSION_TARGETS
+        else nn.BCEWithLogitsLoss(pos_weight=pos_weight)
     )
 
     backbone.train()
@@ -670,7 +700,7 @@ def train_decision_model(
                 candidate_mask=candidate_mask,
             )
 
-            outputs = torch.sigmoid(logits) if training_config.prediction_target == "ranking" else logits
+            outputs = torch.sigmoid(logits) if training_config.prediction_target in REGRESSION_TARGETS else logits
             loss = criterion(outputs, targets)
 
             optimizer.zero_grad()
@@ -718,7 +748,13 @@ def train_decision_model(
             if training_config.prediction_target == "ranking"
             else None,
             "common_evolution_control": training_config.common_evolution_control,
-            "training_mode": "ranking_mse" if training_config.prediction_target == "ranking" else "multilabel_bce",
+            "training_mode": (
+                "improvement_mse"
+                if training_config.prediction_target == "improvement_mse"
+                else "ranking_mse"
+                if training_config.prediction_target == "ranking"
+                else "multilabel_bce"
+            ),
             "target_construction": {
                 "ranking_metric": training_config.ranking_metric,
                 "ranking_encoding": "one_based_average_rank_per_candidate",
@@ -729,6 +765,21 @@ def train_decision_model(
             else {
                 "comparable_margin": training_config.comparable_margin,
                 "min_positive_labels": training_config.min_positive_labels,
+                **(
+                    {
+                        "utility_protocol": MATCHED_UTILITY_PROTOCOL,
+                        "normalization": "one_minus_state_minmax"
+                        if training_config.prediction_target == "improvement_mse"
+                        else "best_spread_margin",
+                        "all_equal_target": 0.0 if training_config.prediction_target == "improvement_mse" else 1.0,
+                        "output_transform": "sigmoid"
+                        if training_config.prediction_target == "improvement_mse"
+                        else "identity_logits",
+                        "loss": "mse" if training_config.prediction_target == "improvement_mse" else "bce_with_logits",
+                    }
+                    if training_config.prediction_target in MATCHED_IMPROVEMENT_TARGETS
+                    else {}
+                ),
             },
             "pfn_config": {
                 "prediction_target": training_config.prediction_target,

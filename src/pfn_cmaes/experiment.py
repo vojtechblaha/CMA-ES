@@ -12,9 +12,9 @@ from .controllers.surrogate_bundle import SurrogateBundle
 from .history import EvaluationHistory
 from .landscape_features import HISTORY_WINDOW
 from .metrics import CounterfactualImprovementMetric
-from .ranking import PREDICTION_TARGETS
+from .ranking import MATCHED_CONTROL, MATCHED_IMPROVEMENT_TARGETS, PREDICTION_TARGETS
 from .storage.run_logger import RunLogger
-from .stubs.evolution_controls import EvaluateAll
+from .stubs.evolution_controls import EvaluateAll, EvaluateTopFraction
 from .types import GenerationLog, RunSummary, SurrogateDecision, SurrogatePopulation
 
 
@@ -29,7 +29,7 @@ class PFNSurrogateExperiment:
             raise ValueError("Landscape features are supported with ranking targets only.")
         self.bundles = [SurrogateBundle.from_spec(spec) for spec in config.surrogate_specs]
         self.common_evolution_control = None
-        if config.dataset.prediction_target == "ranking":
+        if config.dataset.prediction_target != "improvement":
             if not self.bundles:
                 raise ValueError("Ranking mode requires at least one surrogate.")
             first = config.surrogate_specs[0]
@@ -43,10 +43,21 @@ class PFNSurrogateExperiment:
                 "class": first.evolution_control_cls.__name__,
                 "kwargs": dict(first.evolution_control_kwargs),
             }
+            if (
+                config.dataset.collect_improvement_labels
+                or config.dataset.prediction_target in MATCHED_IMPROVEMENT_TARGETS
+            ) and self.common_evolution_control != MATCHED_CONTROL:
+                raise ValueError("Matched improvement requires top_fraction with fraction 0.5.")
             # Adaptive control state follows the run, even when the surrogate changes.
             for bundle in self.bundles[1:]:
                 bundle.evolution_control = self.bundles[0].evolution_control
         self.decision_model = config.decision_model
+        if config.dataset.collect_improvement_labels and (
+            not config.dataset.generate_dataset or config.dataset.prediction_target != "ranking"
+        ):
+            raise ValueError("Joint improvement labels require ranking dataset collection.")
+        if config.dataset.generate_dataset and config.dataset.prediction_target in MATCHED_IMPROVEMENT_TARGETS:
+            raise ValueError("Collect ranking data with collect_improvement_labels for matched improvement training.")
         self.metric = CounterfactualImprovementMetric(
             eps=config.dataset.metric_eps,
             clip_value=config.dataset.metric_clip_value,
@@ -57,13 +68,19 @@ class PFNSurrogateExperiment:
         run_id = f"f{run_cfg.function_id}_i{run_cfg.instance_id}_d{run_cfg.dimension}_s{run_cfg.seed}"
         logger = RunLogger(self.config.logging, run_cfg.experiment_name, run_id)
         optimizer = self.config.optimizer_backend_cls(**self.config.optimizer_kwargs)
+        if run_cfg.warmup_true_evals % optimizer.population_size:
+            raise ValueError("warmup_true_evals must be a multiple of the optimizer population size.")
         history = EvaluationHistory()
         generation_logs: list[GenerationLog] = []
         extractor = self.config.feature_extractor
+        collecting = self.config.dataset.generate_dataset
+        required_warmup = 0 if collecting else max(run_cfg.warmup_true_evals, HISTORY_WINDOW if extractor else 0)
+        warmup_evaluations = 0
         # Legacy optimizer/surrogate history sorts each evaluated population by y.
         # A separate bounded window preserves actual objective-call order, including
         # when the 100-point boundary cuts through a generation or a selected subset.
         recent_true: deque[tuple[np.ndarray, float]] = deque(maxlen=HISTORY_WINDOW)
+        label_objective = objective
         if extractor is not None:
             true_objective = objective
 
@@ -78,6 +95,7 @@ class PFNSurrogateExperiment:
         dataset_controller = DatasetGenerationController(
             self.config.dataset.prediction_target,
             self.common_evolution_control,
+            self.config.dataset.collect_improvement_labels,
         )
         decision_controller = DecisionController(decision_model=self.decision_model)
 
@@ -87,6 +105,24 @@ class PFNSurrogateExperiment:
                 break
 
             candidate_x = optimizer.ask()
+            warming_up = not collecting and history.num_evaluations < required_warmup
+            if run_cfg.warmup_true_evals and not collecting:
+                # Reserve a complete update. Never truncate a population or change
+                # its control fraction to spend the final few budget evaluations.
+                needed = (
+                    len(candidate_x)
+                    if warming_up
+                    else max(
+                        max(1, int(np.ceil(bundle.evolution_control.fraction * len(candidate_x))))
+                        if type(bundle.evolution_control) is EvaluateTopFraction
+                        else len(candidate_x)
+                        for bundle in self.bundles
+                    )
+                )
+                # Other controls may be stateful: reserving the full population
+                # is conservative and cannot overrun the remaining true budget.
+                if needed > run_cfg.max_true_evals - history.num_evaluations:
+                    break
             incumbent_before = history.incumbent_y
             feature_history_count = len(recent_true)
             features = (
@@ -94,7 +130,7 @@ class PFNSurrogateExperiment:
                     np.asarray([point for point, _ in recent_true], dtype=float),
                     np.asarray([value for _, value in recent_true], dtype=float),
                 )
-                if extractor is not None
+                if extractor is not None and (not run_cfg.warmup_true_evals or not warming_up or collecting)
                 else None
             )
             run_meta = {
@@ -113,6 +149,7 @@ class PFNSurrogateExperiment:
                     objective=objective,
                     run_metadata=run_meta,
                     generation_index=generation_index,
+                    label_objective=label_objective,
                 )
                 if extractor is not None:
                     dataset_record.landscape_features = features
@@ -135,6 +172,7 @@ class PFNSurrogateExperiment:
                     metadata={
                         "prediction_target": self.config.dataset.prediction_target,
                         "common_evolution_control": self.common_evolution_control,
+                        "matched_improvement": dataset_record.metadata.get("matched_improvement"),
                         "optimizer_state_after": optimizer.get_state(),
                         "optimizer_state_before": optimizer.get_state(),
                         "counterfactual_lookahead_best_y": {
@@ -144,23 +182,28 @@ class PFNSurrogateExperiment:
                 )
             else:
                 optimizer_state_before = optimizer.get_state()
-                if extractor is not None and features is None:
+                if warming_up or (extractor is not None and features is None):
                     # No artificial padding, oracle features or random-model fallback.
-                    chosen_bundle = self.bundles[0]
+                    if (
+                        run_cfg.warmup_true_evals
+                        and len(candidate_x) > run_cfg.max_true_evals - history.num_evaluations
+                    ):
+                        break
+                    chosen_bundle = None
                     decision = SurrogateDecision(
                         {},
-                        chosen_bundle.name,
+                        "",
                         {
-                            "model_type": "tabpfn_v3",
                             "warmup": True,
                             "history_size": history.num_evaluations,
-                            "required_history": HISTORY_WINDOW,
+                            "required_history": required_warmup,
                         },
                     )
                     ec_result = EvaluateAll().select_and_evaluate(
                         SurrogatePopulation(candidate_x, np.zeros(len(candidate_x))),
                         objective,
                     )
+                    warmup_evaluations += len(ec_result.true_evaluated.y)
                 else:
                     chosen_bundle, decision = decision_controller.choose_bundle(
                         bundles=self.bundles,
@@ -182,16 +225,17 @@ class PFNSurrogateExperiment:
                     previous_best=incumbent_before,
                     next_best=history.incumbent_y,
                 )
-                decision_controller.update_statistics(
-                    chosen_bundle_name=chosen_bundle.name,
-                    decision=decision,
-                    true_ratio=true_ratio,
-                    improvement=improvement,
-                )
+                if chosen_bundle is not None:
+                    decision_controller.update_statistics(
+                        chosen_bundle_name=chosen_bundle.name,
+                        decision=decision,
+                        true_ratio=true_ratio,
+                        improvement=improvement,
+                    )
                 log = GenerationLog(
                     generation_index=generation_index,
                     mode="decision",
-                    surrogate_name=chosen_bundle.name,
+                    surrogate_name=chosen_bundle.name if chosen_bundle is not None else None,
                     incumbent_y_before=incumbent_before,
                     incumbent_y_after=history.incumbent_y,
                     num_true_evals=len(ec_result.true_evaluated.y),
@@ -228,6 +272,15 @@ class PFNSurrogateExperiment:
             metadata={
                 "experiment_name": run_cfg.experiment_name,
                 "optimizer_state_final": optimizer.get_state(),
+                "warmup": {
+                    "requested_true_evals": run_cfg.warmup_true_evals,
+                    "required_true_evals": required_warmup,
+                    "actual_true_evals": warmup_evaluations,
+                },
+                "auxiliary_true_evaluations": sum(
+                    (log.metadata.get("matched_improvement") or {}).get("auxiliary_true_evaluations", 0)
+                    for log in generation_logs
+                ),
             },
         )
         logger.log_summary(summary)

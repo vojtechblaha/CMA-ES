@@ -5,8 +5,10 @@ import numpy as np
 import pytest
 
 from examples.run_coco_experiment import build_bootstrap_state, maybe_train_decision_model, parse_args
+from pfn_cmaes.decision.precomputed_context import build_context_bank
 from pfn_cmaes.decision.tabpfn_model import LandscapeContextBank, TabPFNV3DecisionModel
 from pfn_cmaes.landscape_features import HISTORY_WINDOW, LandscapeFeatureExtractor
+from pfn_cmaes.ranking import RANKING_METRICS
 
 PROTOCOL = {"name": "ela", "window": 100, "schema": 1}
 EC = {"class": "EvaluateTopFraction", "kwargs": {"fraction": 0.5}}
@@ -162,3 +164,55 @@ def test_empty_context_and_mismatched_protocol_fail(tmp_path):
             common_evolution_control=EC,
             ranking_metric="kendall",
         )
+
+
+def test_precomputed_bank_preserves_fold_statistics_and_labels(tmp_path, monkeypatch):
+    source = tmp_path / "source"
+    source.mkdir()
+    write_rows(source, 5)
+    path = source / "f1_i1_d2_s42/dataset.jsonl"
+    lines = path.read_text().splitlines()[:-1]
+    heldout = json.loads(lines[0])
+    heldout.update(function_id=2, dimension=5, run_id="heldout", landscape_features={"leak": 1e30})
+    path.write_text("\n".join([lines[0], "", *lines[1:], json.dumps(heldout)]) + "\n")
+    destination = tmp_path / "bank.npz"
+    build_context_bank(source, destination)
+    cases = [
+        dict(
+            dimension=5,
+            excluded_function=2,
+            surrogate_names=["b", "a"],
+            feature_protocol=PROTOCOL,
+            common_evolution_control=EC,
+            ranking_metric=metric,
+            context_size=3,
+        )
+        for metric in RANKING_METRICS
+    ]
+    expected = [LandscapeContextBank(source, **options) for options in cases]
+    monkeypatch.setattr(
+        "pfn_cmaes.decision.tabpfn_model.ranking_distance",
+        lambda *args: pytest.fail("Precomputed loading must never recompute a ranking label"),
+    )
+    for raw, options in zip(expected, cases, strict=True):
+        precomputed = LandscapeContextBank(tmp_path / "missing_source", precomputed=destination, **options)
+        assert precomputed.ids == raw.ids
+        assert precomputed.feature_names == ["x"]
+        for a, b in zip(precomputed.nearest({"x": 1.5}), raw.nearest({"x": 1.5}), strict=True):
+            np.testing.assert_array_equal(a, b)
+
+    with pytest.raises(ValueError, match="Feature protocol mismatch"):
+        LandscapeContextBank(source, precomputed=destination, **(cases[0] | {"feature_protocol": {"name": "other"}}))
+    with pytest.raises(FileExistsError):
+        build_context_bank(source, destination)
+
+
+def test_precomputed_bank_refuses_appended_duplicate_records(tmp_path):
+    write_rows(tmp_path, 3)
+    path = tmp_path / "f1_i1_d2_s42/dataset.jsonl"
+    first = path.read_text().splitlines()[0]
+    path.write_text(first + "\n" + first + "\n")
+    target = tmp_path / "bank.npz"
+    with pytest.raises(ValueError, match="Duplicate context identity"):
+        build_context_bank(tmp_path, target)
+    assert not target.exists()

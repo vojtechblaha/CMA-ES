@@ -128,7 +128,9 @@ def validate_training_log(path: Path) -> float:
     return losses[0]
 
 
-def validate_evaluation(run: Path, function: int, metric: str, foundation: bool = False) -> dict:
+def validate_evaluation(
+    run: Path, function: int, metric: str, foundation: bool = False, warmup_true_evals: int = 0
+) -> dict:
     logs = read_jsonl(run / "generation_logs.jsonl")
     summaries = read_jsonl(run / "run_summary.jsonl")
     require(len(summaries) == 1, "Expected one fresh run summary")
@@ -141,6 +143,7 @@ def validate_evaluation(run: Path, function: int, metric: str, foundation: bool 
     require(summary["logs"] == logs, "Embedded and separate generation logs disagree")
     require(np.isfinite(summary["best_y"]), "Nonfinite best objective")
     total, warmup, decisions, context_counts = 0, 0, 0, []
+    required_warmup = max(warmup_true_evals, 100 if foundation else 0)
     for generation, log in enumerate(logs):
         require(log["generation_index"] == generation and log["mode"] == "decision", "Invalid evaluation sequence")
         metadata = log["metadata"]
@@ -149,8 +152,10 @@ def validate_evaluation(run: Path, function: int, metric: str, foundation: bool 
             "Evaluation protocol mismatch",
         )
         decision = metadata["decision_metadata"]
-        if foundation and generation < 10:
-            require(decision.get("warmup") is True and log["num_true_evals"] == 10, "Incorrect feature warm-up")
+        if total < required_warmup:
+            require(decision.get("warmup") is True and log["num_true_evals"] == 10, "Incorrect shared warm-up")
+            require(log["surrogate_name"] is None and not log["decision_goodness"], "Warm-up credited to a surrogate")
+            require(log["num_surrogate_evals"] == 0, "Warm-up used surrogate predictions")
             warmup += 10
         else:
             require(not decision.get("warmup"), "Unexpected warm-up")
@@ -171,6 +176,7 @@ def validate_evaluation(run: Path, function: int, metric: str, foundation: bool 
                 context_counts.append(count)
             decisions += 1
         total += log["num_true_evals"]
+    require(warmup == required_warmup, "Incomplete shared warm-up")
     require(decisions > 0, "No actual selector decisions were exercised")
     require(total == summary["true_evaluations"] <= 200, "Summary/true-budget mismatch")
     return {
@@ -182,3 +188,25 @@ def validate_evaluation(run: Path, function: int, metric: str, foundation: bool 
         "warmup_true_evaluations": warmup,
         "actual_context_counts": sorted(set(context_counts)),
     }
+
+
+def validate_warmup_prefix(run: Path, pure_reference: Path, warmup_true_evals: int) -> dict:
+    """Check every completed initialization update against the all-true trajectory.
+
+    Exact objective-input equality across policies is also tested in the runtime
+    contracts. These artifact checks independently verify states and incumbents.
+    """
+    logs = read_jsonl(run / "generation_logs.jsonl")
+    reference = read_jsonl(pure_reference / "generation_logs.jsonl")
+    count = warmup_true_evals // 10
+    require(len(logs) >= count and len(reference) >= count, "Missing shared warm-up prefix")
+    for generation in range(count):
+        log, expected = logs[generation], reference[generation]
+        require(log["num_true_evals"] == expected["num_true_evals"] == 10, "Warm-up population mismatch")
+        require(log["surrogate_name"] is None, "Warm-up credited to a surrogate")
+        require(log["incumbent_y_after"] == expected["incumbent_y_after"], "Warm-up incumbent prefix mismatch")
+        require(
+            log["metadata"]["optimizer_state_after"] == expected["metadata"]["optimizer_state_after"],
+            "Warm-up optimizer-state prefix mismatch",
+        )
+    return {"generations_compared": count, "true_evaluations_compared": count * 10, "states_and_incumbents_equal": True}

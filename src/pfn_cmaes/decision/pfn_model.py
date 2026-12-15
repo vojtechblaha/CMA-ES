@@ -12,7 +12,13 @@ except ImportError:  # pragma: no cover
     torch = None
 
 from ..interfaces import DecisionModel
-from ..ranking import PREDICTION_TARGETS, RANKING_METRICS
+from ..ranking import (
+    MATCHED_CONTROL,
+    MATCHED_IMPROVEMENT_TARGETS,
+    PREDICTION_TARGETS,
+    RANKING_METRICS,
+    REGRESSION_TARGETS,
+)
 from ..types import GenerationState, SurrogateDecision
 
 
@@ -332,7 +338,7 @@ class PFNDecisionModel(DecisionModel):
         if not np.isfinite(scores).all():
             raise ValueError(f"PFN backbone returned non-finite scores: {scores}")
 
-        if self.config.prediction_target == "ranking":
+        if self.config.prediction_target in REGRESSION_TARGETS:
             distances = torch.sigmoid(scores_t).detach().cpu().numpy().reshape(-1)
             predicted = {name: float(d) for name, d in zip(surrogate_names, distances, strict=True)}
             # Raw logits preserve ordering even when sigmoid saturates numerically.
@@ -342,9 +348,11 @@ class PFNDecisionModel(DecisionModel):
                 chosen_surrogate_name=surrogate_names[chosen_idx],
                 metadata={
                     "model_type": "set_conditioned_pfn_decision_model",
-                    "prediction_target": "ranking",
+                    "prediction_target": self.config.prediction_target,
                     "ranking_metric": self.config.ranking_metric,
-                    "predicted_distances": predicted,
+                    "predicted_distances"
+                    if self.config.prediction_target == "ranking"
+                    else "predicted_utility_losses": predicted,
                     "debug": debug,
                 },
             )
@@ -382,6 +390,14 @@ class PFNDecisionModel(DecisionModel):
         self.trained_surrogate_names = list(checkpoint.get("surrogate_names", []))
         if checkpoint.get("prediction_target", "improvement") != self.config.prediction_target:
             raise ValueError("Checkpoint prediction target does not match PFNDecisionConfig.")
+        if self.config.prediction_target in MATCHED_IMPROVEMENT_TARGETS:
+            if checkpoint.get("common_evolution_control") != MATCHED_CONTROL:
+                raise ValueError("Checkpoint evolution control does not match the matched protocol.")
+            expected_mode = (
+                "improvement_mse" if self.config.prediction_target == "improvement_mse" else "multilabel_bce"
+            )
+            if checkpoint.get("training_mode") != expected_mode:
+                raise ValueError("Checkpoint training formulation does not match prediction target.")
         if (
             self.config.prediction_target == "ranking"
             and checkpoint.get("ranking_metric") != self.config.ranking_metric

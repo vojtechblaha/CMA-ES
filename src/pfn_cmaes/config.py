@@ -29,6 +29,7 @@ class DatasetConfig:
     metric_clip_value: float = 5.0
     keep_full_history_in_records: bool = True
     prediction_target: str = "improvement"
+    collect_improvement_labels: bool = False
 
 
 @dataclass(slots=True)
@@ -57,6 +58,11 @@ class RunConfig:
     max_generations: int
     max_true_evals: int
     target_f: Optional[float] = None
+    warmup_true_evals: int = 0
+
+    def __post_init__(self) -> None:
+        if self.warmup_true_evals < 0:
+            raise ValueError("warmup_true_evals must be non-negative.")
 
 
 @dataclass(slots=True)
