@@ -64,7 +64,8 @@ printf '%s\n' "$commit" > "$out/source_commit.txt"
 cd "$SCRATCHDIR/source"
 if [[ "$bank_pilot" == 1 ]]; then
     stage=bank_source_patch
-    cp -- "$HOME/cmaes-context-bank.patch" "$out/source.patch"
+    # PBS can set HOME to a different storage volume on each compute node.
+    cp -- "$project/cluster_jobs/cmaes-context-bank.patch" "$out/source.patch"
     git apply --check "$out/source.patch"
     git apply "$out/source.patch"
     (cd "$out" && sha256sum source.patch > source_patch.sha256)

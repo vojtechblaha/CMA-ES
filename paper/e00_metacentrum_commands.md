@@ -92,18 +92,28 @@ the raw and precomputed loaders for each fold and metric, then replay one
 Kendall decision per fold with exactly 1,000 real neighbors. Each attempt saves
 its banks, source patch, timings, logs, and outputs in a fresh directory.
 
-From your local CMA-ES terminal:
+The first submissions, jobs `26522136`, `26522138`, and `26522140`,
+all exited with code 1 at `bank_source_patch`. Their compute nodes mapped
+`$HOME` to a different storage volume from the login node. The wrapper now
+reads the patch from the explicit Brno2 project path. The earlier attempts
+remain in the persistent results directory.
+
+The corrected retry launcher and patch have been staged and verified in
+`/storage/brno2/home/furdav/CMA-ES/cluster_jobs`. To stage them again from
+the local CMA-ES terminal, use:
 
 ```powershell
-scp scripts/remote/pbs/jobs/run_v3_context_pilot.sh results/e00/precomputed_context_pilot_20261215_retry1/cmaes-context-bank.patch furdav@skirit.metacentrum.cz:
+scp scripts/remote/pbs/jobs/run_v3_context_pilot.sh furdav@skirit.metacentrum.cz:/storage/brno2/home/furdav/CMA-ES/cluster_jobs/run_v3_bank_retry.sh
+scp results/e00/precomputed_context_pilot_20261215_retry1/cmaes-context-bank.patch furdav@skirit.metacentrum.cz:/storage/brno2/home/furdav/CMA-ES/cluster_jobs/
 ```
 
 In the MetaCentrum terminal, using the existing V3 token setup:
 
 ```bash
-qsub -v BANK_PILOT=1 ~/run_v3_context_pilot.sh
-qsub -v BANK_PILOT=1,EXTRACTOR=deepela_medium_50d_r10 ~/run_v3_context_pilot.sh
-qsub -v BANK_PILOT=1,EXTRACTOR=tabpfn_attention ~/run_v3_context_pilot.sh
+cd ~/CMA-ES/cluster_jobs
+qsub -v BANK_PILOT=1 run_v3_bank_retry.sh
+qsub -v BANK_PILOT=1,EXTRACTOR=deepela_medium_50d_r10 run_v3_bank_retry.sh
+qsub -v BANK_PILOT=1,EXTRACTOR=tabpfn_attention run_v3_bank_retry.sh
 ```
 
 Results are under `~/CMA-ES/results/cluster_pilots/v3_precomputed1000`.
@@ -111,6 +121,7 @@ Each pilot passes with `exit_code=0`, `stage=completed`, a passing
 `precomputed/build_report.json`, and 24 lines in `context_checks.jsonl`.
 The jobs apply the uploaded patch to the pinned scratch source. The MetaCentrum
 checkout does not need a pull.
+
 
 For a future corpus, run the builder in the pinned experiment environment:
 
