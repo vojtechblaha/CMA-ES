@@ -16,7 +16,7 @@ A claim of better optimization requires better fixed-budget optimization outcome
 
 # Common protocol proposed for the primary study
 
-These settings are the working specification to freeze after E00.
+E00 is complete. Freeze these settings with the production corpus and run manifests.
 
 | Item | Specification |
 |---|---|
@@ -98,7 +98,7 @@ E00 provides the launch checks. E01–E07 form the primary study. E08 supplies t
 
 **Implementation entry point:** [E00 launcher](../scripts/local/run_e00_pilot.py), with [usage and report semantics](../scripts/README.md#e00-pilot). The launcher first exercises the custom-PFN path with common 100-evaluation warm-up; real feature paths are opt-in. The [matched-target launcher](../scripts/local/run_matched_controls_pilot.py) verifies joint labels, both improvement formulations, and shared training states. Reports distinguish passed pilot paths from pending full-study gates.
 
-**Progress:** all 18 local f1/f8 V3 evaluations passed across three extractors and three metrics. The five-function resource sample and the separate CUDA capacity tests passed. MetaCentrum verified one Kendall decision with 1,000 distinct real neighbors per extractor and held-out function, for 72 decisions. Precomputed banks preserve labels, fold preprocessing, source IDs, and retrieval order in 45 local checks and nine f21 checks using the saved 1,000-context cluster data. Nine local f21 V3 decisions replayed with matching predictions and choices. On the local copy of the f21 cluster corpus, bank loading took 8–26 ms versus 3.6–9.6 s for raw loading. MetaCentrum jobs `26524617` (ELA), `26524619` (DeepELA), and `26524620` (attention) then rebuilt the banks on an L40 node. Each passed 72 raw-versus-bank parity checks (24 folds × three metrics) and replayed one 1,000-neighbor Kendall decision per fold. Median fold loading took 10–14 ms from the bank versus 2.1–3.3 s from raw JSONL. See [E00 status](e00_status.md), [resource measurements](e00_resource_check.md), and the [cluster job record](e00_metacentrum_commands.md).
+**Progress:** all 18 local f1/f8 V3 evaluations passed across three extractors and three metrics. The five-function resource sample and the separate CUDA capacity tests passed. MetaCentrum verified one Kendall decision with 1,000 distinct real neighbors per extractor and held-out function, for 72 decisions. Precomputed banks preserve labels, fold preprocessing, source IDs, and retrieval order in 45 local checks and nine f21 checks using the saved 1,000-context cluster data. Nine local f21 V3 decisions replayed with matching predictions and choices. On the local copy of the f21 cluster corpus, bank loading took 8–26 ms versus 3.6–9.6 s for raw loading. MetaCentrum jobs `26524617` (ELA), `26524619` (DeepELA), and `26524620` (attention) then rebuilt the banks: ELA on an NVIDIA L40, DeepELA on an RTX A4000, and attention on a Quadro RTX 5000. Each passed 72 raw-versus-bank parity checks (24 folds × three metrics) and replayed one 1,000-neighbor Kendall decision per fold. Median fold loading took 10–14 ms from the bank versus 2.1–3.3 s from raw JSONL. Measured costs are summarized under E07. See [E00 status](e00_status.md), [resource measurements](e00_resource_check.md), and the [cluster job record](e00_metacentrum_commands.md).
 
 ## E01 Portfolio opportunity
 
@@ -112,7 +112,7 @@ E00 provides the launch checks. E01–E07 form the primary study. E08 supplies t
 
 **Dependencies:** E00 and complete ranking corpus. **Extra online runs:** zero.
 
-**Implementation progress:** [analysis entry point](../scripts/local/analyze_portfolio_opportunity.py) and [pilot status](e01_status.md). The analyzer passed a two-function pilot with 20 post-initialization states; it uses equal run weights within functions and equal function weights overall, absolute oracle tie tolerance 1e-12, and strict leave-one-function-out fixed selection. Full E01 findings still require the complete corpus.
+**Implementation progress:** [analysis entry point](../scripts/local/analyze_portfolio_opportunity.py) and [pilot status](e01_status.md). The analyzer passed a two-function pilot with 20 post-initialization states; it uses equal run weights within functions and equal function weights overall, absolute oracle tie tolerance 1e-12, and strict leave-one-function-out fixed selection. Pilot oracle losses were 0.045556 (Kendall), 0.045616 (weighted Kendall), and 0.009776 (NDCG). Uniform-selection regrets were 0.164222, 0.182421, and 0.066032, and held-out fixed regrets were 0.123333, 0.132773, and 0.048102. Half of the states had tied best actions. GP Matérn held 70% of the fractional oracle-best credit, local quadratic 25%, and ranking SVR 5%. These are offline diagnostics on two functions, not evidence for the full benchmark. Full E01 findings still require the complete corpus.
 
 ## E02 Fixed and simple-policy baselines
 
@@ -150,7 +150,7 @@ I_BCE retains the previous positive-label rule: within 10% of the best-to-worst 
 
 **Measurements:** paired online performance differences and selected-surrogate regret; report offline labeling cost separately.
 
-**Deliverable:** Table 4 and Section 5.3. **Prerequisite:** joint ranking/improvement collection is implemented with `--collect_improvement_labels`; `--prediction_target improvement_bce` and `improvement_mse` passed the two-function correctness pilot. The full matched corpus and study runs remain outstanding. **Training:** 48 checkpoints. **Extra online runs:** 2 × 360 = **720**; reuse E03 ranking runs.
+**Deliverable:** Table 4 and Section 5.3. **Prerequisite:** joint ranking/improvement collection is implemented with `--collect_improvement_labels`; `--prediction_target improvement_bce` and `improvement_mse` passed the two-function correctness pilot. In that pilot, utilities were nonzero in 18 f1 and 17 f8 records and differed between actions in 17 records per function. The full matched corpus and study runs remain outstanding. **Training:** 48 checkpoints. **Extra online runs:** 2 × 360 = **720**; reuse E03 ranking runs.
 
 ## E05 TabPFN across all extractors and criteria
 
@@ -189,6 +189,8 @@ Train each attention head once per held-out function, using only eligible non-he
 **Deliverable:** Table 5 and a cost-versus-performance plot if space permits. A method can save objective calls yet be slower on inexpensive BBOB functions; describe that tradeoff directly.
 
 **Dependencies:** timing/memory instrumentation from E00. **Extra optimizer runs:** none if instrumentation is complete; any profiling reruns are reported separately.
+
+**E00 measurements (sizing only):** warm five-call V3 decisions on 1,000 synthetic rows took 2.76–3.18 s on an RTX 3050 (0.78–1.35 GiB reserved VRAM) and 71–117 s on one CPU thread. Retrieving 1,000 neighbors from a synthetic 455,400-row bank took 0.43 s. Precomputed fold banks loaded in 10–14 ms on MetaCentrum versus 2.1–3.3 s from raw JSONL. Projections: about 492 GPU-hours (RTX 3050) for warm V3 inference over 583,200 decisions, and about 389 GB of storage for the current layout. The cluster replay ran on three different GPU models, so production timings must be grouped by hardware type. See the [resource check](e00_resource_check.md) and outline Section 5.6.
 
 # Follow-up experiments
 

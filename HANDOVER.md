@@ -43,7 +43,7 @@ ranking-based surrogate selection paper.
 | E00 resources | f1/f8/f12/f15/f21 sample passed. RTX 3050 fit 1,000 synthetic rows at all widths, with 1.35 GiB peak PyTorch reserved VRAM. A real f21 ELA/CUDA replay passed at 40 rows. | `results/e00/resource_f1_f8_f12_f15_f21_20261214/resource_summary.json` |
 | E00 real cluster context | ELA `26519930`, DeepELA `26520473`, and attention `26520474` passed. Each made one Kendall decision per held-out function, all at exactly 1,000 neighbors and 105 total true evaluations. | [Cluster audit](paper/e00_metacentrum_commands.md#verified-metacentrum-results), `results/e00/metacentrum_v3_context1000/context_checks.json` |
 | Precomputed banks | 45 local fold/metric checks and nine real 1,000-context f21 checks preserved labels, feature scaling, neighbor order, and distances. Nine real local f21 V3 decisions replayed with matching predictions and choices. The saved cluster f21 inputs had 1,092 eligible rows. Local load times were 8–26 ms from built banks and 3.6–9.6 s from raw JSONL. | `results/e00/precomputed_context_pilot_20261215_retry1/` |
-| Precomputed-bank cluster replay | ELA `26524617`, DeepELA `26524619`, and attention `26524620` passed on an L40. Each passed 72 raw-versus-bank parity checks (24 folds × three metrics) and 24 Kendall decisions with exactly 1,000 distinct neighbors from other functions and 105 true evaluations. Median fold loading took 10–14 ms from banks versus 2.1–3.3 s from raw JSONL. | `results/e00/metacentrum_precomputed_context_retries/audit.json` |
+| Precomputed-bank cluster replay | ELA `26524617`, DeepELA `26524619`, and attention `26524620` passed (ELA on an NVIDIA L40, DeepELA on an RTX A4000, and attention on a Quadro RTX 5000). Each passed 72 raw-versus-bank parity checks (24 folds × three metrics) and 24 Kendall decisions with exactly 1,000 distinct neighbors from other functions and 105 true evaluations. Median fold loading took 10–14 ms from banks versus 2.1–3.3 s from raw JSONL. | `results/e00/metacentrum_precomputed_context_retries/audit.json` |
 | E01 opportunity diagnostic | Analysis implemented and checked on 20 eligible saved f1/f8 states. The function-balanced oracle, random, and held-out fixed comparator demonstrate diagnostic headroom on those states. Full E01 awaits the production corpus. | [E01](paper/e01_status.md), `eval_results/e01/pilot_verified/` |
 
 These are engineering checks and a small offline diagnostic. The full
@@ -142,3 +142,8 @@ and evaluation commands are in the [runbook](paper/e00_metacentrum_commands.md).
   `results/e00/metacentrum_precomputed_context_retries/audit.json`. Marked
   E00 complete in the paper docs. The 6 December CPU pilot was never run
   (`submission_rejected`) and is marked as superseded.
+- **2026-12-15 (later):** Added the E01 pilot values, E04 label variation,
+  and E00 resource measurements to the outline and experiment plan.
+  Corrected the replay hardware: only ELA ran on an L40. DeepELA ran on an
+  RTX A4000 and attention on a Quadro RTX 5000, so production jobs must
+  request a GPU type or group timings by hardware.

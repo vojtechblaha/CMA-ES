@@ -128,8 +128,9 @@ checkout does not need a pull.
 | DeepELA | `26524619.pbs-m1.metacentrum.cz` |
 | Attention | `26524620.pbs-m1.metacentrum.cz` |
 
-All three retries completed with `exit_code=0` and `stage=completed` on an
-NVIDIA L40. Each build report passed, with 72 raw-versus-bank parity checks
+All three retries completed with `exit_code=0` and `stage=completed`.
+ELA ran on an NVIDIA L40, DeepELA on an RTX A4000, and attention on a
+Quadro RTX 5000. Each build report passed, with 72 raw-versus-bank parity checks
 covering 24 folds × three metrics. Each `context_checks.jsonl` has 24 rows
 for folds 1–24, each with exactly 1,000 distinct neighbors from other
 functions and 105 true evaluations. The pools had 1,092–1,136 eligible rows.
