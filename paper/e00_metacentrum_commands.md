@@ -128,7 +128,16 @@ checkout does not need a pull.
 | DeepELA | `26524619.pbs-m1.metacentrum.cz` |
 | Attention | `26524620.pbs-m1.metacentrum.cz` |
 
-PBS accepted all three retries and initially reported them queued.
+All three retries completed with `exit_code=0` and `stage=completed` on an
+NVIDIA L40. Each build report passed, with 72 raw-versus-bank parity checks
+covering 24 folds × three metrics. Each `context_checks.jsonl` has 24 rows
+for folds 1–24, each with exactly 1,000 distinct neighbors from other
+functions and 105 true evaluations. The pools had 1,092–1,136 eligible rows.
+Median fold loading took 10–14 ms from the bank versus 2.1–3.3 s from raw
+JSONL. All jobs used source commit `3c2209aa`, the patch with SHA-256
+`5ea70ec0…`, identical to the local copy, and the same V3 checkpoint. The
+compact audit is
+`results/e00/metacentrum_precomputed_context_retries/audit.json`.
 
 For a future corpus, run the builder in the pinned experiment environment:
 

@@ -1,6 +1,6 @@
 # E00 pilot status
 
-**The f1/f8 correctness pilot and the 24-fold real-context cluster pilot passed.** The cluster pilot used one Kendall decision per fold for each of the three extractors, with exactly 1,000 distinct real held-out neighbors per decision. Precomputed banks passed local parity checks. The cluster replay and production corpus remain. See the [cluster audit](e00_metacentrum_commands.md#verified-metacentrum-results) and the [five-function resource check](e00_resource_check.md).
+**The f1/f8 correctness pilot and the 24-fold real-context cluster pilot passed.** The cluster pilot used one Kendall decision per fold for each of the three extractors, with exactly 1,000 distinct real held-out neighbors per decision. Precomputed banks passed local parity checks and the 24-fold MetaCentrum replay for all three extractors and metrics. The production corpus remains. See the [cluster audit](e00_metacentrum_commands.md#verified-metacentrum-results) and the [five-function resource check](e00_resource_check.md).
 
 The completed f1/f8 foundation report is
 `results/e00/foundation_f1_f8_c9f66e7f/report.json`. All 18 V3 evaluations
@@ -45,7 +45,9 @@ smoke test in a fresh output directory after access is configured, then run the
 larger f1/f8 E00 foundation pilot. The prepared cluster CPU job is separate and
 remains pinned to its earlier source snapshot.
 
-## MetaCentrum CPU pilot: staged, not queued
+## MetaCentrum CPU pilot: superseded, never run
+
+This job was never run. Its `submission.json` records `submission_rejected`. The later GPU jobs were submitted from the user's login shell and cover the cluster checks. The original record follows.
 
 On 6 December 2026, source commit `89f397d0cf0ca55f67e3143e76cc60f04f9e9cf1`
 was staged as a clean isolated clone under the remote project's
@@ -165,4 +167,4 @@ A regression test failed before the fix and passed afterward: equal training see
 
 ## Remaining E00 gates
 
-- Run the [reusable bank cluster replay](e00_metacentrum_commands.md#reusable-bank-pilot) on the already collected pilot data, then prepare the production corpus and banks. Use the resource check to size the first batch.
+- The [reusable bank cluster replay](e00_metacentrum_commands.md#reusable-bank-pilot) passed on 15 December 2026. Next, prepare the production corpus and its banks. Use the resource check to size the first batch.

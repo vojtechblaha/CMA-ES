@@ -1,24 +1,20 @@
 # CMA-ES research handover
 
-Last verified **2026-12-15 (Europe/Prague)**. This file is the starting point
-for any session continuing the ranking-based surrogate selection paper.
+Last verified **2026-12-15 (Europe/Prague)**, after the bank replay audit.
+This file is the starting point for any session continuing the
+ranking-based surrogate selection paper.
 
 ## Resume here
 
-1. Read this file, then check `git status --short --branch` and the three PBS
-   retry jobs below. All three had started at the last direct check. Do not
-   resubmit a job that is queued or running.
-2. Audit and save the retry results. Each extractor needs 24 verified online
-   decisions with 1,000 real, distinct neighbors from other functions and 72
-   bank parity checks covering 24 folds × three ranking metrics.
-3. If all three pass, mark the precomputed-bank replay complete in the
-   [experiment plan](paper/experiments.md), [paper outline](paper/outline.md),
-   [E00 status](paper/e00_status.md), [runbook](paper/e00_metacentrum_commands.md),
-   and this file. Then prepare the versioned production corpus, manifests,
-   resource sizing, and E01 analysis. Keep the 11,160-run launch separate.
-4. If a job fails, inspect `status.txt`, `job.log`, and the last stage log.
+1. Read this file, then check `git status --short --branch`. E00 is complete:
+   the precomputed-bank cluster replay passed for all three extractors on
+   15 December 2026.
+2. Prepare the versioned production corpus and run manifests, size the
+   resources, then run E01 on the complete corpus. The steps are under
+   "Production sequence" below. Keep the 11,160-run launch separate.
+3. If a job fails, inspect `status.txt`, `job.log`, and the last stage log.
    Keep the first attempt, fix the specific failure, and link any retry to
-   the original job ID. Leave passed extractors alone.
+   the original job ID.
 
 ## Workspace and research goal
 
@@ -47,6 +43,7 @@ for any session continuing the ranking-based surrogate selection paper.
 | E00 resources | f1/f8/f12/f15/f21 sample passed. RTX 3050 fit 1,000 synthetic rows at all widths, with 1.35 GiB peak PyTorch reserved VRAM. A real f21 ELA/CUDA replay passed at 40 rows. | `results/e00/resource_f1_f8_f12_f15_f21_20261214/resource_summary.json` |
 | E00 real cluster context | ELA `26519930`, DeepELA `26520473`, and attention `26520474` passed. Each made one Kendall decision per held-out function, all at exactly 1,000 neighbors and 105 total true evaluations. | [Cluster audit](paper/e00_metacentrum_commands.md#verified-metacentrum-results), `results/e00/metacentrum_v3_context1000/context_checks.json` |
 | Precomputed banks | 45 local fold/metric checks and nine real 1,000-context f21 checks preserved labels, feature scaling, neighbor order, and distances. Nine real local f21 V3 decisions replayed with matching predictions and choices. The saved cluster f21 inputs had 1,092 eligible rows. Local load times were 8–26 ms from built banks and 3.6–9.6 s from raw JSONL. | `results/e00/precomputed_context_pilot_20261215_retry1/` |
+| Precomputed-bank cluster replay | ELA `26524617`, DeepELA `26524619`, and attention `26524620` passed on an L40. Each passed 72 raw-versus-bank parity checks (24 folds × three metrics) and 24 Kendall decisions with exactly 1,000 distinct neighbors from other functions and 105 true evaluations. Median fold loading took 10–14 ms from banks versus 2.1–3.3 s from raw JSONL. | `results/e00/metacentrum_precomputed_context_retries/audit.json` |
 | E01 opportunity diagnostic | Analysis implemented and checked on 20 eligible saved f1/f8 states. The function-balanced oracle, random, and held-out fixed comparator demonstrate diagnostic headroom on those states. Full E01 awaits the production corpus. | [E01](paper/e01_status.md), `eval_results/e01/pilot_verified/` |
 
 These are engineering checks and a small offline diagnostic. The full
@@ -58,11 +55,11 @@ SSH user and host: `furdav@skirit.metacentrum.cz`. Use this explicit shared
 project path on compute nodes: `/storage/brno2/home/furdav/CMA-ES`. PBS may
 set `$HOME` to a different storage volume than the login node.
 
-| Extractor | Current retry job on `pbs-m1.metacentrum.cz` | Persistent directory basename |
+| Extractor | Passed bank retry job on `pbs-m1.metacentrum.cz` | Persistent directory basename |
 |---|---|---|
-| ELA | `26524617`, running | `ela_26524617.pbs-m1.metacentrum.cz.nBAUFA` |
-| DeepELA | `26524619`, running | `deepela_medium_50d_r10_26524619.pbs-m1.metacentrum.cz.IrK6I6` |
-| Attention | `26524620`, running | `tabpfn_attention_26524620.pbs-m1.metacentrum.cz.RiXnUP` |
+| ELA | `26524617`, passed | `ela_26524617.pbs-m1.metacentrum.cz.nBAUFA` |
+| DeepELA | `26524619`, passed | `deepela_medium_50d_r10_26524619.pbs-m1.metacentrum.cz.IrK6I6` |
+| Attention | `26524620`, passed | `tabpfn_attention_26524620.pbs-m1.metacentrum.cz.RiXnUP` |
 
 The initial bank jobs `26522136`, `26522138`, and `26522140` failed at
 `bank_source_patch` before building any banks. The corrected wrapper and
@@ -88,11 +85,13 @@ are exactly 1–24, every `context_count` is 1,000, and every `true_evals` is
 105. Confirm the build report has every fold/metric pair. Save a compact
 audit locally under `results/e00/metacentrum_precomputed_context_retries/`,
 keeping the complete artifacts in the existing remote result directories.
-If `qstat` times out or returns no active jobs, read persistent status files
-before declaring failure or success. The exact submit, build, and evaluation
-commands are in the [runbook](paper/e00_metacentrum_commands.md).
+Noninteractive SSH from the workstation cannot query PBS (`qstat` fails
+with error 15010), but it can read the result directories. If `qstat` is
+unavailable, times out, or returns no active jobs, read the persistent
+status files before declaring failure or success. The exact submit, build,
+and evaluation commands are in the [runbook](paper/e00_metacentrum_commands.md).
 
-## Production sequence after the replay
+## Production sequence
 
 1. Freeze the corpus and run manifests. Plan noiseless BBOB f1–f24, D=5,
    population ten, CMA-ES seed 42, 20 collection instances and 15 evaluation
@@ -136,3 +135,10 @@ commands are in the [runbook](paper/e00_metacentrum_commands.md).
   Checked directly on MetaCentrum that all three corrected bank retries were
   running and had created separate persistent result directories. Completion
   and parity reports had not yet been written at that check.
+- **2026-12-15 (later):** Audited all three bank retries over SSH. Each has
+  `exit_code=0`, `stage=completed`, a passing build report with 72 parity
+  checks, and 24 audit rows. All used source `3c2209aa`, the patch identical
+  to the local copy, and the same V3 checkpoint. Saved the compact audit to
+  `results/e00/metacentrum_precomputed_context_retries/audit.json`. Marked
+  E00 complete in the paper docs. The 6 December CPU pilot was never run
+  (`submission_rejected`) and is marked as superseded.

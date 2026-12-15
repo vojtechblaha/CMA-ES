@@ -11,7 +11,7 @@ This folder contains the working manuscript structure and the experiment specifi
 
 The primary study covers the correctness pilot and E01–E07. Its proposed evaluation matrix contains 11,160 online runs. E08–E12 separately cover warm-up compatibility, optimizer seeds, context size, attention-head training, and a dimension extension.
 
-Common initialization and both matched five-surrogate improvement controls passed their small custom-PFN pilots. The real V3 f1/f8 pilot passed all three extractors and metrics. The next launch gate is a real 1,000-record context and a measured cluster run.
+Common initialization and both matched five-surrogate improvement controls passed their small custom-PFN pilots. The real V3 f1/f8 pilot passed all three extractors and metrics. The 24-fold 1,000-record context run and the precomputed-bank replay passed on MetaCentrum. The next step is the production corpus.
 
 The draft reports engineering evidence, with no claim of improved optimization performance. Raw results belong in `results/`, derived reports in `eval_results/`, and the manuscript remains outside ignored artifact directories.
 
@@ -64,6 +64,8 @@ than the landscape project's TabPFN 2.2.1 requirements. See the latest
 [E00 status](e00_status.md) for what has actually executed.
 
 ## MetaCentrum readiness
+
+This section records the 6 December 2026 checks. GPU jobs have since been submitted from the user's login shell and passed. See the [runbook](e00_metacentrum_commands.md). Noninteractive SSH still cannot query PBS (error 15010), so check jobs through their persistent `status.txt` files.
 
 Read-only checks on 6 December 2026 confirmed SSH login as `furdav` on `skirit.metacentrum.cz`, the project at `/storage/brno2/home/furdav/CMA-ES`, PBS client tools, Singularity, and `pytorch_env.sif`. The remote checkout reports commit `a9c0b58`, so it is behind the locally tested feature branches. Its host Python is 3.13.5; the existing container's Python is 3.10.13. A separate compatible Python 3.11 foundation environment is still needed.
 

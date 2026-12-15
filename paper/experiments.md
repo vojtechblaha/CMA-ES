@@ -1,6 +1,6 @@
 # Experiment plan
 
-Draft specification for the paper. E00 has verified shared warm-up, matched improvement formulations, real V3 execution, a five-function resource sample, and 1,000-neighbor retrieval across all 24 held-out functions on MetaCentrum. The precomputed-bank replay is the remaining E00 cluster check. E01 has a two-function diagnostic; the production E01–E12 runs remain planned. See the [paper outline](outline.md) and [E00 evidence](e00_status.md).
+Draft specification for the paper. E00 has verified shared warm-up, matched improvement formulations, real V3 execution, a five-function resource sample, and 1,000-neighbor retrieval across all 24 held-out functions on MetaCentrum. The precomputed-bank cluster replay also passed for all three extractors, 24 folds, and three metrics, completing the E00 cluster checks. E01 has a two-function diagnostic; the production E01–E12 runs remain planned. See the [paper outline](outline.md) and [E00 evidence](e00_status.md).
 
 # Research questions and claims
 
@@ -98,7 +98,7 @@ E00 provides the launch checks. E01–E07 form the primary study. E08 supplies t
 
 **Implementation entry point:** [E00 launcher](../scripts/local/run_e00_pilot.py), with [usage and report semantics](../scripts/README.md#e00-pilot). The launcher first exercises the custom-PFN path with common 100-evaluation warm-up; real feature paths are opt-in. The [matched-target launcher](../scripts/local/run_matched_controls_pilot.py) verifies joint labels, both improvement formulations, and shared training states. Reports distinguish passed pilot paths from pending full-study gates.
 
-**Progress:** all 18 local f1/f8 V3 evaluations passed across three extractors and three metrics. The five-function resource sample and the separate CUDA capacity tests passed. MetaCentrum verified one Kendall decision with 1,000 distinct real neighbors per extractor and held-out function, for 72 decisions. Precomputed banks preserve labels, fold preprocessing, source IDs, and retrieval order in 45 local checks and nine f21 checks using the saved 1,000-context cluster data. Nine local f21 V3 decisions replayed with matching predictions and choices. On the local copy of the f21 cluster corpus, bank loading took 8–26 ms versus 3.6–9.6 s for raw loading. The cluster replay verifies this implementation across all 24 folds before the production launch. See [E00 status](e00_status.md), [resource measurements](e00_resource_check.md), and the [cluster job record](e00_metacentrum_commands.md).
+**Progress:** all 18 local f1/f8 V3 evaluations passed across three extractors and three metrics. The five-function resource sample and the separate CUDA capacity tests passed. MetaCentrum verified one Kendall decision with 1,000 distinct real neighbors per extractor and held-out function, for 72 decisions. Precomputed banks preserve labels, fold preprocessing, source IDs, and retrieval order in 45 local checks and nine f21 checks using the saved 1,000-context cluster data. Nine local f21 V3 decisions replayed with matching predictions and choices. On the local copy of the f21 cluster corpus, bank loading took 8–26 ms versus 3.6–9.6 s for raw loading. MetaCentrum jobs `26524617` (ELA), `26524619` (DeepELA), and `26524620` (attention) then rebuilt the banks on an L40 node. Each passed 72 raw-versus-bank parity checks (24 folds × three metrics) and replayed one 1,000-neighbor Kendall decision per fold. Median fold loading took 10–14 ms from the bank versus 2.1–3.3 s from raw JSONL. See [E00 status](e00_status.md), [resource measurements](e00_resource_check.md), and the [cluster job record](e00_metacentrum_commands.md).
 
 ## E01 Portfolio opportunity
 
@@ -230,7 +230,7 @@ The primary planned contrasts are I_MSE against each custom ranking target, cust
 
 - [x] Shared warm-up and the real V3 paths passed the correctness pilots. Each extractor exercised all 24 folds with 1,000 real context records on MetaCentrum.
 
-- [ ] The precomputed-bank cluster replay passes for each extractor, all 24 folds and all three label metrics, with a successful 1,000-neighbor Kendall decision per fold.
+- [x] The precomputed-bank cluster replay passed for each extractor, all 24 folds and all three label metrics, with a successful 1,000-neighbor Kendall decision per fold (MetaCentrum jobs `26524617` (ELA), `26524619` (DeepELA), and `26524620` (attention), 15 December 2026).
 
 - [x] Matched improvement labels and I_MSE are implemented and verified on identical states in E00; full-study collection/training remains pending.
 
@@ -264,8 +264,8 @@ outputs to persistent storage before cleaning scratch.
 # Current implementation and next action
 
 Ranking collection, matched improvement controls, shared initialization, and
-all three V3 feature paths have passed correctness pilots. After the reusable
-bank replay, freeze the production collection and run manifests, assemble the
+all three V3 feature paths have passed correctness pilots. The reusable bank
+replay passed on MetaCentrum. Next, freeze the production collection and run manifests, assemble the
 24-function corpus, and audit each fold's eligible context count. Use the
 verified corpus for E01, then launch the matched E02/E03 batches. Use the
 resource sample to size jobs and measure complete-path cost on MetaCentrum.

@@ -108,7 +108,7 @@ Training and deployment, separately for each held-out function:
 
 ### 4.1 Benchmark and splits
 
-The primary study is planned on noiseless BBOB f1–f24 in dimension five through [COCO](https://arxiv.org/abs/1603.08785). The following settings define the working protocol; the full matrix starts after the remaining E00 gates pass.
+The primary study is planned on noiseless BBOB f1–f24 in dimension five through [COCO](https://arxiv.org/abs/1603.08785). The following settings define the working protocol; the full matrix starts after the production corpus and run manifests are frozen.
 
 | Setting | Primary-study specification |
 |---|---|
@@ -208,7 +208,7 @@ Each joint collection used 200 trajectory evaluations plus 950 separately counte
 | Auxiliary evaluation isolation | Joint f1 states equal ranking-only states; feature windows and RNG restoration tested, including objective failure | Retain separate offline cost totals |
 | Foundation paths | All 18 f1/f8 runs passed across the three extractors and three metrics | Run the complete E05 matrix |
 | Context coverage | 72 MetaCentrum Kendall decisions used exactly 1,000 distinct real neighbors at one decision per fold for each extractor | Audit coverage on the frozen production corpus |
-| Precomputed banks | Exact loader parity on 45 small fold-and-metric checks and nine real 1,000-context f21 checks. Nine f21 V3 decisions reproduced the saved predictions and choices | Verify all folds and metrics in the precomputed-bank cluster replay |
+| Precomputed banks | Exact loader parity on 45 small fold-and-metric checks and nine real 1,000-context f21 checks. Nine f21 V3 decisions reproduced the saved predictions and choices. The MetaCentrum replay passed 72 fold/metric checks per extractor and one 1,000-neighbor decision per fold | Rebuild and recheck banks on the frozen production corpus |
 | Resource sample | Five-function CPU sample, CUDA capacity at 1,000 rows, and real f21 CUDA replay passed | Measure complete-path timing, memory, and storage on production-sized banks |
 
 On the local copy of the f21 cluster corpus, all three extractors had
@@ -218,6 +218,11 @@ with the same labels and distances. Loading took 8–26 ms, compared with
 bank loading and preprocessing. GPU inference, feature extraction, and
 full-study storage are measured separately. See the [resource check](e00_resource_check.md)
 and [cluster audit](e00_metacentrum_commands.md).
+
+The MetaCentrum replay rebuilt the banks for all three extractors on an
+L40 node. All 72 fold/metric parity checks passed for each extractor, with
+pools of 1,092–1,136 eligible rows. Median fold loading took 10–14 ms from
+the bank versus 2.1–3.3 s from raw JSONL.
 
 The recorded shared-initialization source revision is `00fddc3`; the matched-controls source revision is `9d864b3`. They are separate attempts with different scopes and command counts. Their timings must not be interpreted as a speed comparison between prediction targets.
 
@@ -237,7 +242,7 @@ Raw artifacts stay under `results/`, derived analyses under `eval_results/`, and
 
 ## 5 Results and discussion
 
-E00 provides correctness and resource evidence, and E01 has a two-function diagnostic. The production order is to verify cluster bank replay, freeze and version the corpora, then run E01 → E02/E03 → E04 → E05 → E06 → E07. E06 diagnostics can begin as models finish. Capture E07 measurements throughout collection, training, and evaluation.
+E00 provides correctness and resource evidence, and E01 has a two-function diagnostic. The cluster bank replay passed. The production order is to freeze and version the corpora, then run E01 → E02/E03 → E04 → E05 → E06 → E07. E06 diagnostics can begin as models finish. Capture E07 measurements throughout collection, training, and evaluation.
 
 | Manuscript subsection | Evidence | Planned output | Question to answer |
 |---|---|---|---|
