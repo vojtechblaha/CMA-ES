@@ -5,7 +5,7 @@
 # replacements are appended to sizing_v1_gpu_resubmit.txt.
 set -euo pipefail
 cd /storage/brno2/home/furdav/CMA-ES/cluster_jobs
-res=select=1:ncpus=1:ngpus=1:gpu_mem=8gb:mem=8gb:scratch_local=20gb,walltime=04:00:00
+res=select=1:ncpus=1:ngpus=1:gpu_mem=8gb:mem=8gb:scratch_local=20gb,walltime=01:00:00
 while IFS=$'\t' read -r variant function id; do
     [[ "$variant" == tabpfn_attention ]] || continue
     if ! qstat "$id" 2>/dev/null | grep -q ' Q '; then

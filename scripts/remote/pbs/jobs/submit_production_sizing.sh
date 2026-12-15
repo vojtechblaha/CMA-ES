@@ -8,7 +8,7 @@ if [[ -s "$log" ]]; then
     echo "Already submitted; see $log" >&2
     exit 1
 fi
-gpu=select=1:ncpus=1:ngpus=1:gpu_mem=8gb:mem=8gb:scratch_local=20gb,walltime=04:00:00
+gpu=select=1:ncpus=1:ngpus=1:gpu_mem=8gb:mem=8gb:scratch_local=20gb,walltime=01:00:00
 for f in 1 8 12 15 21; do
     for v in matched ela deepela_medium_50d_r10 tabpfn_attention; do
         extra=()
