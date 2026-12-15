@@ -50,6 +50,12 @@ export HF_HOME="$SCRATCHDIR/hf-cache" XDG_CACHE_HOME="$SCRATCHDIR/cache" TMPDIR=
 unset TABPFN_TOKEN
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONUTF8=1
 export UV_CACHE_DIR="$SCRATCHDIR/uv-cache" UV_PYTHON_INSTALL_DIR="$SCRATCHDIR/uv-python"
+# Use the same floating-point kernels on every node. With default dispatch,
+# AVX-512 nodes and older nodes produced different CMA-ES trajectories
+# (sizing_v1). AVX2 kernels reproduce the older nodes' results everywhere.
+grep -qw avx2 /proc/cpuinfo || { echo 'Node lacks AVX2' >&2; exit 1; }
+export OPENBLAS_CORETYPE=Haswell
+export NPY_DISABLE_CPU_FEATURES="AVX512F AVX512CD AVX512_KNL AVX512_KNM AVX512_SKX AVX512_CLX AVX512_CNL AVX512_ICL"
 device=cpu
 if [[ "$variant" == tabpfn_attention ]]; then
     device=cuda
@@ -128,15 +134,17 @@ export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
 entry="$PWD/examples/run_coco_experiment.py"
 cd "$out"
 stage=collection
-printf 'instance\tseconds\n' > timings.tsv
+printf 'instance\tseconds\tmax_rss_kb\n' > timings.tsv
 for ((i = 1; i <= instances_end; i++)); do
     cmd=("$py" "$entry" "${args[@]}" --instances_start "$i" --instances_end "$i")
     printf '%q ' "${cmd[@]}" >> commands.sh
     printf '\n' >> commands.sh
     start=$SECONDS
-    "${cmd[@]}" > "collect_i$i.log" 2>&1
+    timer=()
+    [[ -x /usr/bin/time ]] && timer=(/usr/bin/time -f '%M' -o "rss_i$i.txt")
+    "${timer[@]}" "${cmd[@]}" > "collect_i$i.log" 2>&1
     test -s "artifacts/collect/f${function_id}_i${i}_d5_s42/dataset.jsonl"
-    printf '%s\t%s\n' "$i" $((SECONDS - start)) >> timings.tsv
+    printf '%s\t%s\t%s\n' "$i" $((SECONDS - start)) "$(tail -1 "rss_i$i.txt")" >> timings.tsv
 done
 du -sb artifacts > artifacts_bytes.txt
 stage=completed

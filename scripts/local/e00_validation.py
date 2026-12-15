@@ -39,6 +39,11 @@ def run_directory(root: Path, function: int) -> Path:
     return root / f"f{function}_i1_d5_s42"
 
 
+def sorted_rows(y, x, skip: int) -> np.ndarray:
+    rows = np.column_stack([np.asarray(y, dtype=float), np.asarray(x, dtype=float)])[skip:]
+    return rows[np.lexsort(rows.T[::-1])]
+
+
 def validate_dataset(
     path: Path,
     function: int,
@@ -79,13 +84,18 @@ def validate_dataset(
             require(np.array_equal(row["surrogate_ranks"][name], objective_ranks(predicted)), "Surrogate rank mismatch")
         if generation:
             # The collector serializes at most the latest 512 history rows.
+            expected_x = np.concatenate(previous_x)[-HISTORY_CAP:]
+            expected_y = np.concatenate(previous_y)[-HISTORY_CAP:]
+            require(np.array_equal(row["history_y"], expected_y), "History includes wrong truth")
+            # np.argsort orders tied objective values differently on different CPUs,
+            # so compare points as sets after the partial generation at the cap.
+            skip = len(expected_y) % len(y)
             require(
-                np.array_equal(row["history_x"], np.concatenate(previous_x)[-HISTORY_CAP:]),
+                np.shape(row["history_x"]) == expected_x.shape
+                and np.array_equal(
+                    sorted_rows(row["history_y"], row["history_x"], skip), sorted_rows(expected_y, expected_x, skip)
+                ),
                 "History includes wrong points",
-            )
-            require(
-                np.array_equal(row["history_y"], np.concatenate(previous_y)[-HISTORY_CAP:]),
-                "History includes wrong truth",
             )
         else:
             require(not row["history_x"] and not row["history_y"], "Initial history must be empty")
