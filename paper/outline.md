@@ -2,11 +2,11 @@
 
 Working title: **Predicting Ranking Accuracy for Dynamic Surrogate Selection in CMA-ES**
 
-This working manuscript contains the implemented method and verified engineering evidence. The full benchmark protocol is planned; E01–E12 results remain to be collected. The [experiment plan](experiments.md) defines comparisons and paper placement; the [E00 status report](e00_status.md) records completed checks and remaining launch gates.
+This working manuscript contains the implemented method and verified engineering evidence from E00, including real 1,000-neighbor decisions across 24 held-out functions on MetaCentrum. E01 has a two-function diagnostic. The full benchmark remains planned. See the [experiment plan](experiments.md) and [E00 evidence](e00_status.md).
 
 ## Abstract
 
-We investigate predicting a surrogate's ordering accuracy to select among five models during surrogate-assisted CMA-ES. The proposed study compares Kendall, weighted Kendall, and NDCG supervision under common top-50% evolution control, using a custom prior-data fitted network and a pretrained TabPFN selector with landscape representations. Matched improvement-target controls separate the prediction target from changes in the portfolio and training formulation. A shared, budgeted 100-evaluation initialization gives policies the same starting observations. A two-function engineering pilot has verified the custom ranking pipeline, matched improvement formulations, initialization equality, evaluation accounting, and seeded CPU training repeatability. Optimization effectiveness and the foundation-selector comparison remain to be established on the planned 24-function BBOB study.
+We investigate predicting a surrogate's ordering accuracy to select among five models during surrogate-assisted CMA-ES. The proposed study compares Kendall, weighted Kendall, and NDCG supervision under common top-50% evolution control, using a custom prior-data fitted network and a pretrained TabPFN selector with landscape representations. Matched improvement-target controls separate the prediction target from changes in the portfolio and training formulation. A shared, budgeted 100-evaluation initialization gives policies the same starting observations. Engineering pilots verified budget accounting, matched initialization, and 1,000-neighbor V3 decisions for each extractor across all 24 held-out BBOB functions. The planned study will measure optimization outcomes across the full budget and instance set.
 
 To complete after E03–E07: the primary quantitative result, uncertainty, reference comparison, and scope.
 
@@ -78,7 +78,7 @@ The planned foundation path computes features from the last 100 true observation
 
 For attention, a learned query pools tokens through multi-head attention, LayerNorm, and a projection. An auxiliary four-class future-improvement task trains the head, using a horizon of ten times the trajectory dimension in subsequent true evaluations. Only the pooling head and temporary classifier receive gradients. The classifier is discarded; foundation weights remain frozen. This supervision is distinct from the selector's ranking targets.
 
-Each held-out function is excluded before representation training, bank preprocessing, or retrieval. Context-only median imputation and standardization precede Euclidean nearest-neighbor search. The same 1,000 retrieved states supply one ranking-regression context per surrogate; TabPFN predicts five losses and chooses the minimum. Tiny pilots may use fewer neighbors and must report that count. Actual V3 weights and all three extractors have not passed the local E00 execution gate.
+Each held-out function is excluded before representation training, fitted preprocessing, or retrieval. Reusable banks store unscaled features, row identities, and the three ranking losses for every surrogate. The loader filters by held-out function, drops columns missing from the eligible fold, and computes median imputation and standardization on that fold. Euclidean retrieval uses stable source order for ties. The same 1,000 states supply all five regression contexts. TabPFN predicts one loss per surrogate and chooses the minimum. The attention bank is selected by the trained head's checkpoint hash.
 
 ### 3.5 Online selection and evaluation accounting
 
@@ -206,9 +206,18 @@ Each joint collection used 200 trajectory evaluations plus 950 separately counte
 | Common initialization | Exact objective-input equality in policy contracts; all pilot initialization states/incumbents match independent references | Retain checks in full-run manifests |
 | Matched improvement controls | I_BCE and I_MSE passed; all five formulations share 19 eligible states per pilot fold | Full matched corpus and study training |
 | Auxiliary evaluation isolation | Joint f1 states equal ranking-only states; feature windows and RNG restoration tested, including objective failure | Retain separate offline cost totals |
-| Foundation paths | Implementation and generic feature contracts exist | Actual V3 weights and all three extractors must pass real fit/predict |
-| Context coverage | Retrieval exclusion/count contracts tested | Demonstrate 1,000 eligible contexts for every full-study case |
-| Resource sample | Two-function CPU plumbing costs measured | Representative f1/f8/f12/f15/f21 sample on intended hardware |
+| Foundation paths | All 18 f1/f8 runs passed across the three extractors and three metrics | Run the complete E05 matrix |
+| Context coverage | 72 MetaCentrum Kendall decisions used exactly 1,000 distinct real neighbors at one decision per fold for each extractor | Audit coverage on the frozen production corpus |
+| Precomputed banks | Exact loader parity on 45 small fold-and-metric checks and nine real 1,000-context f21 checks. Nine f21 V3 decisions reproduced the saved predictions and choices | Verify all folds and metrics in the precomputed-bank cluster replay |
+| Resource sample | Five-function CPU sample, CUDA capacity at 1,000 rows, and real f21 CUDA replay passed | Measure complete-path timing, memory, and storage on production-sized banks |
+
+On the local copy of the f21 cluster corpus, all three extractors had
+1,092 eligible records. The precomputed path selected the same 1,000 rows
+with the same labels and distances. Loading took 8–26 ms, compared with
+3.6–9.6 seconds for raw JSONL on the same workstation. These timings cover
+bank loading and preprocessing. GPU inference, feature extraction, and
+full-study storage are measured separately. See the [resource check](e00_resource_check.md)
+and [cluster audit](e00_metacentrum_commands.md).
 
 The recorded shared-initialization source revision is `00fddc3`; the matched-controls source revision is `9d864b3`. They are separate attempts with different scopes and command counts. Their timings must not be interpreted as a speed comparison between prediction targets.
 
@@ -216,9 +225,9 @@ The E01 analysis has also been exercised on 20 post-initialization states from t
 
 ### 4.6 Execution environment and reproducibility
 
-The verified local pilots ran on CPU with Python 3.10.11 and PyTorch 2.11.0. MetaCentrum SSH access, the remote project, PBS client tools, Singularity, and an existing research container have been checked. That container uses Python 3.10.13; the planned foundation environment requires a separate compatible Python 3.11 setup and the versions recorded in [requirements-tabpfn-v3.txt](../requirements-tabpfn-v3.txt). Final training/evaluation node models, RAM/VRAM, package lock, and foundation checkpoint fingerprints will be recorded with the full runs. Current pilot memory figures cover the executing worker, excluding the coordinator and separate descendants; VRAM and per-generation latency were not measured.
+The early custom-model pilots ran on CPU with Python 3.10.11 and PyTorch 2.11.0. The MetaCentrum V3 pilot used a separate Python 3.11/CUDA environment, with the checkpoint downloaded to compute-node scratch and verified by SHA-256. The ELA job ran on an NVIDIA L40 with Python 3.11.18 and PyTorch 2.5.1+cu121. Record the installed packages, node model, runtime, and peak host and device memory for each production hardware stratum. The local five-function resource sample records worker RSS, and the CUDA probe records PyTorch allocator peaks.
 
-The collaborator published `landscape_analysis` inside CMA-ES at commit `888f4064898fb9f1617872477d38aedcccaccf6b`; it is integrated on the foundation pilot branch. It supplies the existing ELA/DeepELA implementations and the attention head's auxiliary-label helpers. A separate Python 3.11/V3 environment passes dependency preflight; actual V3 prediction is currently blocked by local license acceptance/access. The custom selector and matched-target paths remain verified. Exact source versions and feature hashes must accompany subsequent results.
+The collaborator published `landscape_analysis` inside CMA-ES at commit `888f4064898fb9f1617872477d38aedcccaccf6b`. It supplies the ELA and DeepELA implementations and the attention head's auxiliary-label helpers. Archive the source revision, feature protocol, foundation checkpoint hash, attention checkpoint hash, and built-bank digest with each experiment.
 
 Each run manifest retains method/formulation, criterion, function, instance, dimension, optimizer/training/feature/selector seeds, source and environment identity, corpus and model hashes, exact command, start/end times, stopping reason, output paths, and true/auxiliary evaluation totals. Use fresh run destinations because JSONL logs append. Preserve failed attempts and distinguish retries from independent runs. Dataset/control, checkpoint/formulation, and feature-protocol mismatches must fail visibly.
 
@@ -228,7 +237,7 @@ Raw artifacts stay under `results/`, derived analyses under `eval_results/`, and
 
 ## 5 Results and discussion
 
-Only E00 correctness evidence is currently available. The following subsections specify the planned experiments and the result each will supply. Execute E00 → version/freeze corpora → E01 → E02/E03 → E04 → E05 → E06 → E07. E06 diagnostics can begin as models finish; E07 instrumentation starts with E00 rather than being added after the study.
+E00 provides correctness and resource evidence, and E01 has a two-function diagnostic. The production order is to verify cluster bank replay, freeze and version the corpora, then run E01 → E02/E03 → E04 → E05 → E06 → E07. E06 diagnostics can begin as models finish. Capture E07 measurements throughout collection, training, and evaluation.
 
 | Manuscript subsection | Evidence | Planned output | Question to answer |
 |---|---|---|---|
@@ -270,7 +279,7 @@ Evaluate the complete three-by-three matrix: ELA, DeepELA medium 50D r10, and le
 
 Compare each cell with the corresponding custom-PFN ranking model and the E02 baselines. This tests complete selector pipelines: the custom model sees evaluated points/candidates and up to 128 observations, while TabPFN sees features of 100 observations and a retrieved context. A difference cannot be attributed to architecture alone. E05 adds nine variants and 3,240 online runs. Figure 4 and its numerical supplement will show all nine cells at the declared budgets, with overhead supplied by E07.
 
-The main question is whether a frozen foundation selector is competitive and which representation/criterion combinations are useful. Real model execution, representation availability, and context coverage are prerequisites. **Status:** planned; the external landscape source and real foundation pilot remain outstanding. Publication ownership of this matrix relative to the separate meta-feature adaptation paper still needs agreement; the matrix remains in the current experiment plan.
+The main question is whether a frozen foundation selector is competitive and which representation and criterion combinations are useful. **Status:** real V3 execution and 1,000-neighbor retrieval passed in E00. The production corpus and full-budget E05 comparisons remain planned. Publication scope relative to the separate meta-feature adaptation paper still needs agreement.
 
 ### 5.5 Selection quality and behavior — E06
 
@@ -284,7 +293,7 @@ Figure 5 and supplementary tables will describe whether model prediction and act
 
 Measure the complete online path: surrogate fitting, feature extraction, context retrieval, five TabPFN regression fits/predictions, and optimizer update. Separate startup/model loading from steady-state cost. Report total run time, median and p95 selection time, peak RAM/VRAM, corpus/model storage, custom/attention training time, and auxiliary objective calls. Compare methods on matching hardware, or report separate hardware strata.
 
-Table 5 will relate these costs to online target-hit performance. A policy may save objective calls yet be slower on inexpensive BBOB functions; report both quantities. The current two-function, one-batch timings are correctness-pilot measurements and cannot estimate the full study. E07 reuses instrumented E00–E05 runs; any profiling reruns are counted separately. **Status:** pilot wall time/RSS/storage are available; representative and complete-path measurements remain planned.
+Table 5 will relate these costs to online target-hit performance. A policy may save objective calls yet be slower on inexpensive BBOB functions. Report both quantities and account for the one-time bank build separately from online bank loading. E07 reuses instrumented E00–E05 runs, with profiling reruns counted separately. **Status:** five-function wall time, CUDA capacity, and local bank-loading measurements are available. Complete-path production measurements remain planned.
 
 ### 5.7 Robustness and limitations — E08–E12
 

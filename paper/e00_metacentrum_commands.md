@@ -122,6 +122,13 @@ Each pilot passes with `exit_code=0`, `stage=completed`, a passing
 The jobs apply the uploaded patch to the pinned scratch source. The MetaCentrum
 checkout does not need a pull.
 
+| Extractor | Retry PBS job ID |
+|---|---|
+| ELA | `26524617.pbs-m1.metacentrum.cz` |
+| DeepELA | `26524619.pbs-m1.metacentrum.cz` |
+| Attention | `26524620.pbs-m1.metacentrum.cz` |
+
+PBS accepted all three retries and initially reported them queued.
 
 For a future corpus, run the builder in the pinned experiment environment:
 

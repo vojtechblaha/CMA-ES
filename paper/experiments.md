@@ -1,6 +1,6 @@
 # Experiment plan
 
-Draft specification for the paper. See the [paper outline](outline.md) for the manuscript structure. E00 is in progress; E01–E12 remain planned. Common warm-up and both matched improvement formulations passed their small custom-PFN pilots. Real foundation execution, full context coverage, and representative resource checks remain gates before full runs.
+Draft specification for the paper. E00 has verified shared warm-up, matched improvement formulations, real V3 execution, a five-function resource sample, and 1,000-neighbor retrieval across all 24 held-out functions on MetaCentrum. The precomputed-bank replay is the remaining E00 cluster check. E01 has a two-function diagnostic; the production E01–E12 runs remain planned. See the [paper outline](outline.md) and [E00 evidence](e00_status.md).
 
 # Research questions and claims
 
@@ -29,7 +29,7 @@ These settings are the working specification to freeze after E00.
 | Validation | 24 leave-one-function-out folds; a held-out function is excluded across instances, seeds, and dimensions |
 | PFN training | Seed 42, hidden size 128, history cap 128, 25 epochs, batch size 32, Adam learning rate 0.001, weight decay 0.00001, shuffle buffer 10,000, at most 10,000 batches per epoch |
 | Ranking criteria | kendall, weighted_kendall, ndcg; report all three |
-| TabPFN | Explicit V3 weights, frozen foundation parameters, two estimators, context size 1,000; log actual context count |
+| TabPFN | Explicit V3 weights, frozen foundation parameters, two estimators, context size 1,000; use versioned banks with precomputed labels and log actual context count |
 | Features | Last 100 true evaluations in objective-call order; feature seed 42; attention output width 64 |
 | Pure CMA-ES reference | True evaluation of the entire population throughout |
 | Reported budgets | 50, 100, 200, 500, 1,000 raw true evaluations |
@@ -82,7 +82,7 @@ Execution order is E00 → collect/version the corpora → E01 → E02 and E03 �
 | E11 | Attention-training ablation | Added value of learning the attention head | Section 5.7 or supplement |
 | E12 | Dimension extension | Whether the conclusions persist after retraining in D=10 | Supplement or expanded paper |
 
-E00 is partially verified; E01–E12 remain planned. E00 is a launch gate; E01–E07 form the primary study. E08 is required if we claim comparability to the old initialization protocol. E09 is the first general robustness extension.
+E00 provides the launch checks. E01–E07 form the primary study. E08 supplies the comparison to the old initialization protocol and E09 extends the optimizer seed coverage.
 
 ## E00 Correctness and cost pilot
 
@@ -98,7 +98,7 @@ E00 is partially verified; E01–E12 remain planned. E00 is a launch gate; E01�
 
 **Implementation entry point:** [E00 launcher](../scripts/local/run_e00_pilot.py), with [usage and report semantics](../scripts/README.md#e00-pilot). The launcher first exercises the custom-PFN path with common 100-evaluation warm-up; real feature paths are opt-in. The [matched-target launcher](../scripts/local/run_matched_controls_pilot.py) verifies joint labels, both improvement formulations, and shared training states. Reports distinguish passed pilot paths from pending full-study gates.
 
-**Progress:** the [E00 status report](e00_status.md) records the verified custom-PFN run and remaining gates. E00 is partial; the primary study is not yet cleared to launch.
+**Progress:** all 18 local f1/f8 V3 evaluations passed across three extractors and three metrics. The five-function resource sample and the separate CUDA capacity tests passed. MetaCentrum verified one Kendall decision with 1,000 distinct real neighbors per extractor and held-out function, for 72 decisions. Precomputed banks preserve labels, fold preprocessing, source IDs, and retrieval order in 45 local checks and nine f21 checks using the saved 1,000-context cluster data. Nine local f21 V3 decisions replayed with matching predictions and choices. On the local copy of the f21 cluster corpus, bank loading took 8–26 ms versus 3.6–9.6 s for raw loading. The cluster replay verifies this implementation across all 24 folds before the production launch. See [E00 status](e00_status.md), [resource measurements](e00_resource_check.md), and the [cluster job record](e00_metacentrum_commands.md).
 
 ## E01 Portfolio opportunity
 
@@ -158,7 +158,7 @@ I_BCE retains the previous positive-label rule: within 10% of the best-to-worst 
 
 **Design:** run the complete three-extractor × three-metric matrix: ELA, DeepELA medium 50D r10, and TabPFN attention; Kendall, weighted Kendall, and NDCG. Across the nine TabPFN configurations, hold the 100-point history window, control protocol, neighbor count, training-function exclusion, and TabPFN settings fixed. Compare each cell with the corresponding custom-PFN metric from E03 and all E02 controls. Custom PFN uses up to 128 observations plus candidate information, whereas TabPFN uses features of 100 observations and retrieved training states. This comparison tests complete selection pipelines rather than isolating architecture from input representation.
 
-Train each attention head once per held-out function, using only eligible non-held-out trajectories. Reuse its encoded context bank across ranking metrics. Foundation weights remain frozen. ELA/DeepELA do not acquire a supervised pooling head.
+Train each attention head once per held-out function, using only eligible non-held-out trajectories. Build its bank with all three ranking losses and reuse it across criteria and evaluation instances. Select the matching bank by encoder checkpoint hash. For ELA and DeepELA, build one bank per representation from the versioned feature corpus and exclude the held-out function before imputation and scaling. Foundation weights remain frozen.
 
 **Measurements:** online target-hit performance, paired differences, extraction/inference cost, and context counts. Show the complete matrix rather than only its best cell.
 
@@ -228,7 +228,9 @@ Use the function as the main unit of generalization. Average instance outcomes w
 
 The primary planned contrasts are I_MSE against each custom ranking target, custom PFN against each corresponding TabPFN extractor/metric, and learned policies against the five fixed and simple selectors. Report effect sizes and uncertainty for the full declared family. A best-on-test method is descriptive; tune settings using non-held-out data or a separate development protocol.
 
-- [ ] E00 passes and the common warm-up is implemented for every required policy.
+- [x] Shared warm-up and the real V3 paths passed the correctness pilots. Each extractor exercised all 24 folds with 1,000 real context records on MetaCentrum.
+
+- [ ] The precomputed-bank cluster replay passes for each extractor, all 24 folds and all three label metrics, with a successful 1,000-neighbor Kendall decision per fold.
 
 - [x] Matched improvement labels and I_MSE are implemented and verified on identical states in E00; full-study collection/training remains pending.
 
@@ -261,8 +263,11 @@ outputs to persistent storage before cleaning scratch.
 
 # Current implementation and next action
 
-Ranking collection, the three ranking losses, custom-PFN ranking regression, and the TabPFN/feature paths exist in the merged code. The external landscape project and its required runtime/weights still need preparing in this checkout. The current CLI supports a common control in ranking mode only; the five-surrogate improvement comparison and I_MSE require additional work. Warm-up currently occurs in feature-based runs only, so common policy initialization is another explicit prerequisite.
-
-The first execution task is **E00**, including those protocol additions. Do not launch the full matrix until the pilot establishes correctness and measured resource requirements.
+Ranking collection, matched improvement controls, shared initialization, and
+all three V3 feature paths have passed correctness pilots. After the reusable
+bank replay, freeze the production collection and run manifests, assemble the
+24-function corpus, and audit each fold's eligible context count. Use the
+verified corpus for E01, then launch the matched E02/E03 batches. Use the
+resource sample to size jobs and measure complete-path cost on MetaCentrum.
 
 Implementation reference: [merged repository README](https://github.com/vojtechblaha/CMA-ES/blob/ced62f9/README.md), [experiment loop](https://github.com/vojtechblaha/CMA-ES/blob/ced62f9/src/pfn_cmaes/experiment.py), [training targets](https://github.com/vojtechblaha/CMA-ES/blob/ced62f9/src/pfn_cmaes/training/decision_model_trainer.py), [attention training](https://github.com/vojtechblaha/CMA-ES/blob/ced62f9/src/pfn_cmaes/training/attention_trainer.py).
