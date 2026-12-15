@@ -1,18 +1,17 @@
 #!/bin/bash
 #PBS -N production_collection
-#PBS -l select=1:ncpus=2:mem=16gb:scratch_local=20gb
-#PBS -l walltime=24:00:00
+#PBS -l select=1:ncpus=10:mem=8gb:scratch_local=10gb
+#PBS -l walltime=03:00:00
 
-# One task collects one BBOB function for one corpus variant. Full corpus:
-#   qsub -J 1-24 -v VARIANT=matched run_production_collection.sh
+# One task collects one BBOB function for one corpus variant, running one
+# instance per allocated CPU. Submit the full corpus with
+# submit_production_corpus.sh; it sets resources per variant.
 # Single function, for example a sizing run:
 #   qsub -v VARIANT=ela,FUNCTION_ID=8,INSTANCES_END=1 run_production_collection.sh
 # Variants:
 #   matched: ranking labels plus matched improvement utilities (custom PFN)
 #   ela | deepela_medium_50d_r10: ranking labels plus landscape features
-#   tabpfn_attention: ranking labels plus frozen V3 tokens; needs a GPU:
-#     qsub -l select=1:ncpus=2:ngpus=1:gpu_mem=8gb:mem=16gb:scratch_local=40gb \
-#          -v VARIANT=tabpfn_attention run_production_collection.sh
+#   tabpfn_attention: ranking labels plus frozen V3 tokens; needs a GPU
 # All variants run the same CMA-ES trajectories; the audit checks this.
 
 set -euo pipefail
@@ -134,17 +133,34 @@ export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
 entry="$PWD/examples/run_coco_experiment.py"
 cd "$out"
 stage=collection
-printf 'instance\tseconds\tmax_rss_kb\n' > timings.tsv
-for ((i = 1; i <= instances_end; i++)); do
-    cmd=("$py" "$entry" "${args[@]}" --instances_start "$i" --instances_end "$i")
-    printf '%q ' "${cmd[@]}" >> commands.sh
-    printf '\n' >> commands.sh
-    start=$SECONDS
-    timer=()
+gpu_monitor=
+if [[ "$device" == cuda ]]; then
+    nvidia-smi --query-gpu=memory.used --format=csv -l 30 > gpu_mem.csv &
+    gpu_monitor=$!
+    disown
+fi
+# Instances are independent: run one per allocated CPU.
+parallel=$(nproc)
+echo "parallel=$parallel" >> request.txt
+run_instance() {
+    local i=$1 start=$SECONDS
+    local cmd=("$py" "$entry" "${args[@]}" --instances_start "$i" --instances_end "$i")
+    local timer=()
     [[ -x /usr/bin/time ]] && timer=(/usr/bin/time -f '%M' -o "rss_i$i.txt")
     "${timer[@]}" "${cmd[@]}" > "collect_i$i.log" 2>&1
     test -s "artifacts/collect/f${function_id}_i${i}_d5_s42/dataset.jsonl"
-    printf '%s\t%s\t%s\n' "$i" $((SECONDS - start)) "$(tail -1 "rss_i$i.txt")" >> timings.tsv
+    printf '%s\t%s\t%s\n' "$i" $((SECONDS - start)) "$(tail -1 "rss_i$i.txt" 2>/dev/null)" >> timings.raw
+}
+for ((i = 1; i <= instances_end; i++)); do
+    printf '%q ' "$py" "$entry" "${args[@]}" --instances_start "$i" --instances_end "$i" >> commands.sh
+    printf '\n' >> commands.sh
+    while (( $(jobs -rp | wc -l) >= parallel )); do wait -n || true; done
+    run_instance "$i" &
 done
+wait
+[[ -n "$gpu_monitor" ]] && kill "$gpu_monitor" 2>/dev/null || true
+{ printf 'instance\tseconds\tmax_rss_kb\n'; sort -n timings.raw; } > timings.tsv
+# A failed instance writes no timing row.
+(( $(wc -l < timings.raw) == instances_end )) || { echo 'Some instances failed' >&2; exit 1; }
 du -sb artifacts > artifacts_bytes.txt
 stage=completed
