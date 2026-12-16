@@ -29,6 +29,13 @@ case "$variant" in
 esac
 : "${SCRATCHDIR:?Run on a PBS compute node}"
 : "${PBS_JOBID:?Run on a PBS compute node}"
+# Array-job scratch paths contain "[N]", which glob() reads as a pattern;
+# pflacco then fails to find the DeepELA checkpoint. Use a bracket-free link.
+scratch_link=$(mktemp -d /tmp/cmaes.XXXXXX)
+ln -s "$SCRATCHDIR" "$scratch_link/s"
+SCRATCHDIR=$scratch_link/s
+# nproc follows OMP_NUM_THREADS (set to 1 below), so take the PBS allocation.
+parallel=${PBS_NCPUS:-${NCPUS:-${OMP_NUM_THREADS:-1}}}
 
 base="$project/results/production_corpus/$corpus/$variant/f$function_id"
 mkdir -p "$base"
@@ -140,7 +147,6 @@ if [[ "$device" == cuda ]]; then
     disown
 fi
 # Instances are independent: run one per allocated CPU.
-parallel=$(nproc)
 echo "parallel=$parallel" >> request.txt
 run_instance() {
     local i=$1 start=$SECONDS
