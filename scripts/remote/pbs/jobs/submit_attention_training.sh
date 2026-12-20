@@ -12,7 +12,7 @@ walltime=${4:-02:00:00}
 cd /storage/brno2/home/furdav/CMA-ES/cluster_jobs
 # torch 2.5.1+cu121 has kernels up to sm_90; each sm_XY admits only its own
 # major version, so this excludes Blackwell (sm_100/sm_120) nodes.
-res='select=1:ncpus=2:ngpus=1:gpu_cap="sm_70,sm_80,sm_90":gpu_mem=8gb:mem=16gb:scratch_local=45gb'
+res='select=1:ncpus=2:ngpus=1:gpu_cap="sm_70,sm_80,sm_90":gpu_mem=8gb:mem=4gb:scratch_local=40gb'
 log=attention_${run}_jobs.txt
 if [[ "$functions" == *-* ]]; then
     id=$(qsub -J "$functions" -l "$res" -l "walltime=$walltime" -v "RUN=$run,EPOCHS=$epochs" run_attention_training.sh)
