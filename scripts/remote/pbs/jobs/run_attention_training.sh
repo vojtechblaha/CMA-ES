@@ -1,12 +1,10 @@
 #!/bin/bash
 #PBS -N attention_training
-#PBS -l select=1:ncpus=2:ngpus=1:gpu_cap="sm_70,sm_80,sm_90":gpu_mem=8gb:mem=16gb:scratch_local=45gb
-#PBS -l walltime=02:00:00
 
 # Train the learned attention head for one held-out function on the audited
 # production corpus, then encode every other function's context records with it.
-# All 24 folds:  qsub -J 1-24 -v RUN=production_v1 run_attention_training.sh
-# One fold:      qsub -v RUN=sizing,FUNCTION_ID=1,EPOCHS=1 run_attention_training.sh
+# Submit with submit_attention_training.sh: it sets the resources, including a
+# gpu_cap filter that a #PBS header cannot express (PBS splits it at commas).
 # Output: results/attention_heads/<RUN>/f<N>/attempt_<jobid>.*/ with models/ and
 # attention_context/<checkpoint sha256>/, ready for build_context_banks.py --attention.
 
