@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -52,38 +53,45 @@ def check_matched(path: Path) -> int:
     return auxiliary
 
 
-def audit(root: Path, variants, functions, instances, min_context: int) -> dict:
-    manifest = {"root": str(root), "variants": {}, "trajectories": {}, "folds": {}}
-    eligible: dict[str, dict[int, int]] = {}
-    for variant in variants:
-        extractor = None if variant == "matched" else variant
-        entry = manifest["variants"][variant] = {}
-        eligible[variant] = {}
-        for function in functions:
-            attempt, other = completed_attempt(root, variant, function)
-            runs = {}
-            for instance in instances:
-                run = attempt / "artifacts" / "collect" / f"f{function}_i{instance}_d5_s42"
-                dataset = run / "dataset.jsonl"
-                result = validate_dataset(dataset, function, extractor, instance=instance, expected_records=None)
-                if variant == "matched":
-                    result["auxiliary_true_evaluations"] = check_matched(dataset)
-                else:
-                    tokens = {row["landscape_token_file"] for row in read_jsonl(dataset) if row["landscape_token_file"]}
-                    result["token_bytes"] = sum((run / t).stat().st_size for t in tokens)
-                runs[str(instance)] = result
+def audit_function(root: Path, variant: str, function: int, instances) -> tuple[dict, int]:
+    extractor = None if variant == "matched" else variant
+    attempt, other = completed_attempt(root, variant, function)
+    runs = {}
+    for instance in instances:
+        run = attempt / "artifacts" / "collect" / f"f{function}_i{instance}_d5_s42"
+        dataset = run / "dataset.jsonl"
+        result = validate_dataset(dataset, function, extractor, instance=instance, expected_records=None)
+        if variant == "matched":
+            result["auxiliary_true_evaluations"] = check_matched(dataset)
+        else:
+            tokens = {row["landscape_token_file"] for row in read_jsonl(dataset) if row["landscape_token_file"]}
+            result["token_bytes"] = sum((run / t).stat().st_size for t in tokens)
+        runs[str(instance)] = result
+    entry = {
+        "attempt": str(attempt.relative_to(root)),
+        "other_attempts": other,
+        "source_commit": (attempt / "source_commit.txt").read_text().strip(),
+        "job_sha256": file_hash(attempt / "job.sh"),
+        "timings": (attempt / "timings.tsv").read_text(),
+        "runs": runs,
+    }
+    return entry, sum(r["feature_or_token_records"] for r in runs.values())
+
+
+def audit(root: Path, variants, functions, instances, min_context: int, workers: int = 1) -> dict:
+    manifest = {"root": str(root), "variants": {v: {} for v in variants}, "trajectories": {}, "folds": {}}
+    eligible: dict[str, dict[int, int]] = {v: {} for v in variants}
+    tasks = [(v, f) for v in variants for f in functions]
+    with ProcessPoolExecutor(workers) as pool:
+        futures = [pool.submit(audit_function, root, v, f, list(instances)) for v, f in tasks]
+        for n, ((variant, function), future) in enumerate(zip(tasks, futures), 1):
+            entry, eligible[variant][function] = future.result()
+            manifest["variants"][variant][str(function)] = entry
+            for instance, result in entry["runs"].items():
                 key = f"f{function}_i{instance}"
                 known = manifest["trajectories"].setdefault(key, result["trajectory_sha256"])
                 require(known == result["trajectory_sha256"], f"{variant} {key}: trajectory differs between variants")
-            eligible[variant][function] = sum(r["feature_or_token_records"] for r in runs.values())
-            entry[str(function)] = {
-                "attempt": str(attempt.relative_to(root)),
-                "other_attempts": other,
-                "source_commit": (attempt / "source_commit.txt").read_text().strip(),
-                "job_sha256": file_hash(attempt / "job.sh"),
-                "timings": (attempt / "timings.tsv").read_text(),
-                "runs": runs,
-            }
+            print(f"[{n}/{len(tasks)}] {variant} f{function} ok", flush=True)
     for variant in variants:
         if variant == "matched":
             continue
@@ -111,9 +119,10 @@ def main() -> None:
     parser.add_argument("--functions", type=int_range, default=int_range("1-24"))
     parser.add_argument("--instances", type=int_range, default=int_range("1-20"))
     parser.add_argument("--min_context", type=int, default=1000)
+    parser.add_argument("--workers", type=int, default=1)
     args = parser.parse_args()
     require(not args.output.exists(), f"{args.output} exists; choose a fresh manifest path")
-    manifest = audit(args.root.resolve(), args.variants, args.functions, args.instances, args.min_context)
+    manifest = audit(args.root.resolve(), args.variants, args.functions, args.instances, args.min_context, args.workers)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     print(f"passed: {args.output}")
