@@ -19,7 +19,13 @@ export OMP_NUM_THREADS=1 PYTHONUTF8=1 TMPDIR="$SCRATCHDIR"
 export UV_CACHE_DIR="$SCRATCHDIR/uv-cache" UV_PYTHON_INSTALL_DIR="$SCRATCHDIR/uv-python"
 
 mkdir "$SCRATCHDIR/source"
-git -C "$project" archive --format=tar "$commit" | tar -xf - -C "$SCRATCHDIR/source"
+if git -C "$project" cat-file -e "$commit^{commit}" 2>/dev/null; then
+    git -C "$project" archive --format=tar "$commit" | tar -xf - -C "$SCRATCHDIR/source"
+else
+    git -C "$SCRATCHDIR/source" init --quiet
+    git -C "$SCRATCHDIR/source" fetch --depth 1 https://github.com/vojtechblaha/CMA-ES.git "$commit"
+    git -C "$SCRATCHDIR/source" checkout --detach "$commit"
+fi
 cp "$project/cluster_jobs/audit/"*.py "$SCRATCHDIR/source/scripts/local/"
 cd "$SCRATCHDIR/source"
 sha256sum scripts/local/audit_production_corpus.py scripts/local/e00_validation.py
