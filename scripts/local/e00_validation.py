@@ -15,6 +15,7 @@ FUNCTIONS = (1, 8)
 METRICS = ("kendall", "weighted_kendall", "ndcg")
 PORTFOLIO = ("lq_linear", "lq_quadratic", "gp_matern", "rf", "svm_rank")
 CONTROL = {"class": "EvaluateTopFraction", "kwargs": {"fraction": 0.5}}
+HISTORY_CAP = 512
 
 
 def require(condition: bool, message: str) -> None:
@@ -38,22 +39,42 @@ def run_directory(root: Path, function: int) -> Path:
     return root / f"f{function}_i1_d5_s42"
 
 
-def validate_dataset(path: Path, function: int, extractor: str | None = None) -> dict:
+def sorted_rows(y, x, skip: int) -> np.ndarray:
+    rows = np.column_stack([np.asarray(y, dtype=float), np.asarray(x, dtype=float)])[skip:]
+    return rows[np.lexsort(rows.T[::-1])]
+
+
+def validate_dataset(
+    path: Path,
+    function: int,
+    extractor: str | None = None,
+    *,
+    instance: int = 1,
+    expected_records: int | None = 20,
+) -> dict:
     rows = read_jsonl(path)
-    require(len(rows) == 20, f"Expected 20 fresh collection records in {path}, got {len(rows)}")
+    require(bool(rows), f"Empty collection {path}")
+    if expected_records is not None:
+        require(
+            len(rows) == expected_records,
+            f"Expected {expected_records} fresh collection records in {path}, got {len(rows)}",
+        )
     previous_x, previous_y = [], []
     feature_rows = 0
+    trajectory = hashlib.sha256()
     protocol = rows[0]["metadata"].get("feature_protocol")
     for generation, row in enumerate(rows):
         require(row["generation_index"] == generation, "Appended, duplicated, or missing collection generations")
         require(
-            (row["function_id"], row["instance_id"], row["dimension"]) == (function, 1, 5), "Wrong dataset identity"
+            (row["function_id"], row["instance_id"], row["dimension"]) == (function, instance, 5),
+            "Wrong dataset identity",
         )
         require(row["prediction_target"] == "ranking", "Wrong collection target")
         require(row["metadata"]["common_evolution_control"] == CONTROL, "Dataset control mismatch")
         x, y = np.asarray(row["candidate_x"]), np.asarray(row["true_y"])
         require(x.shape == (10, 5) and np.isfinite(x).all(), "Malformed candidates")
         require(y.shape == (10,), "Truth must align with candidates")
+        trajectory.update(x.astype(float).tobytes() + y.astype(float).tobytes())
         require(np.array_equal(row["true_ranks"], objective_ranks(y)), "True ranks are not candidate-aligned")
         require(tuple(row["surrogate_ranks"]) == PORTFOLIO, "Wrong surrogate order")
         require(tuple(row["surrogate_predictions"]) == PORTFOLIO, "Wrong prediction portfolio")
@@ -62,8 +83,20 @@ def validate_dataset(path: Path, function: int, extractor: str | None = None) ->
             require(predicted.shape == (10,), "Predictions must align with candidates")
             require(np.array_equal(row["surrogate_ranks"][name], objective_ranks(predicted)), "Surrogate rank mismatch")
         if generation:
-            require(np.array_equal(row["history_x"], np.concatenate(previous_x)), "History includes wrong points")
-            require(np.array_equal(row["history_y"], np.concatenate(previous_y)), "History includes wrong truth")
+            # The collector serializes at most the latest 512 history rows.
+            expected_x = np.concatenate(previous_x)[-HISTORY_CAP:]
+            expected_y = np.concatenate(previous_y)[-HISTORY_CAP:]
+            require(np.array_equal(row["history_y"], expected_y), "History includes wrong truth")
+            # np.argsort orders tied objective values differently on different CPUs,
+            # so compare points as sets after the partial generation at the cap.
+            skip = len(expected_y) % len(y)
+            require(
+                np.shape(row["history_x"]) == expected_x.shape
+                and np.array_equal(
+                    sorted_rows(row["history_y"], row["history_x"], skip), sorted_rows(expected_y, expected_x, skip)
+                ),
+                "History includes wrong points",
+            )
         else:
             require(not row["history_x"] and not row["history_y"], "Initial history must be empty")
         if extractor:
@@ -96,6 +129,7 @@ def validate_dataset(path: Path, function: int, extractor: str | None = None) ->
         "bytes": size,
         "bytes_per_record": size / len(rows),
         "feature_or_token_records": feature_rows,
+        "trajectory_sha256": trajectory.hexdigest(),
         "feature_protocol": protocol,
     }
 
