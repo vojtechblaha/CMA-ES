@@ -19,7 +19,7 @@ from pfn_cmaes.training.attention_trainer import AttentionPool
 def test_readme_foundation_commands(tmp_path):
     root = Path(__file__).resolve().parents[1]
     section = (
-        (root / "README.md")
+        (root / "docs/pipelines.md")
         .read_text(encoding="utf-8")
         .split("<!-- foundation-smoke-commands:start -->", 1)[1]
         .split("<!-- foundation-smoke-commands:end -->", 1)[0]
