@@ -65,6 +65,13 @@ git -C "$SCRATCHDIR/source" fetch --quiet --depth 1 https://github.com/vojtechbl
 git -C "$SCRATCHDIR/source" checkout --quiet --detach "$commit"
 printf '%s\n' "$commit" > "$out/source_commit.txt"
 cd "$SCRATCHDIR/source"
+# Committed fixes not yet in the pinned commit (e.g. --train_cache_samples), copied
+# over their repository paths; their hashes are recorded next to the results.
+overlay=$project/cluster_jobs/pfn_overlay
+if [[ -d "$overlay" ]]; then
+    (cd "$overlay" && find . -type f | sort | xargs sha256sum) > "$out/overlay.sha256"
+    cp -r "$overlay/." .
+fi
 
 stage=runtime_install
 curl -fsSL https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL="$SCRATCHDIR/bin" sh
@@ -86,6 +93,7 @@ for spec in ${targets//+/ }; do
          --train_decision_model --function_id "$fold" --dimension 5 --seed 42
          --train_epochs "$epochs" --train_batch_size 32 --train_lr 0.001 --train_weight_decay 0.00001
          --train_hidden_dim 128 --train_shuffle_buffer 10000 --train_steps_per_epoch 10000 --device cuda)
+    [[ "${CACHE:-1}" == 1 ]] && cmd+=(--train_cache_samples)
     printf '%q ' "${cmd[@]}" >> "$out/commands.sh"
     printf '\n' >> "$out/commands.sh"
     timer=()

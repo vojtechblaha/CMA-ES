@@ -177,6 +177,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--train_max_records", type=int, default=0)
     parser.add_argument("--train_shuffle_buffer", type=int, default=4096)
     parser.add_argument("--train_steps_per_epoch", type=int, default=0)
+    parser.add_argument("--train_cache_samples", action="store_true", help="featurize once and keep samples in RAM")
     parser.add_argument("--device", type=str, default="cpu")
 
     args = parser.parse_args(argv)
@@ -833,6 +834,7 @@ def maybe_train_decision_model(args: argparse.Namespace) -> None:
         shuffle_buffer_size=args.train_shuffle_buffer,
         steps_per_epoch=None if args.train_steps_per_epoch <= 0 else args.train_steps_per_epoch,
         seed=args.seed,
+        cache_samples=args.train_cache_samples,
     )
 
     train_decision_model(

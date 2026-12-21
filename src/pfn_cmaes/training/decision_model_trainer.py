@@ -151,6 +151,8 @@ class DecisionTrainingConfig:
     shuffle_buffer_size: int = 4096
     steps_per_epoch: int | None = None
     seed: int = 0
+    # Featurize once and keep samples in RAM; the shuffle and batches stay identical to streaming.
+    cache_samples: bool = False
 
     comparable_margin: float = 0.10
     min_positive_labels: int = 1
@@ -317,7 +319,9 @@ class StreamingDecisionTrainingDataset(IterableDataset):
         pfn_config: PFNDecisionConfig,
         training_config: DecisionTrainingConfig,
         epoch: int,
+        cached_samples: list[TrainingSample] | None = None,
     ) -> None:
+        self.cached_samples = cached_samples
         self.experiment_root = experiment_root
         self.target_dimension = int(target_dimension)
         self.held_out_function_id = int(held_out_function_id)
@@ -327,6 +331,14 @@ class StreamingDecisionTrainingDataset(IterableDataset):
         self.epoch = int(epoch)
 
     def __iter__(self) -> Iterator[TrainingSample]:
+        samples = iter(self.cached_samples) if self.cached_samples is not None else self.unshuffled_samples()
+        yield from _shuffle_buffered(
+            samples,
+            buffer_size=self.training_config.shuffle_buffer_size,
+            seed=self.training_config.seed + self.epoch,
+        )
+
+    def unshuffled_samples(self) -> Iterator[TrainingSample]:
         records = _iter_valid_training_records(
             experiment_root=self.experiment_root,
             target_dimension=self.target_dimension,
@@ -336,20 +348,13 @@ class StreamingDecisionTrainingDataset(IterableDataset):
             prediction_target=self.training_config.prediction_target,
             common_evolution_control=self.training_config.common_evolution_control,
         )
-        samples = (
-            _record_to_training_sample(
+        for record in records:
+            yield _record_to_training_sample(
                 record,
                 surrogate_names=self.surrogate_names,
                 featurizer=self.featurizer,
                 training_config=self.training_config,
             )
-            for record in records
-        )
-        yield from _shuffle_buffered(
-            samples,
-            buffer_size=self.training_config.shuffle_buffer_size,
-            seed=self.training_config.seed + self.epoch,
-        )
 
 
 def collate_variable_set_batch(
@@ -654,17 +659,22 @@ def train_decision_model(
         else nn.BCEWithLogitsLoss(pos_weight=pos_weight)
     )
 
+    dataset_kwargs = dict(
+        experiment_root=experiment_root,
+        target_dimension=target_dimension,
+        held_out_function_id=held_out_function_id,
+        surrogate_names=surrogate_names,
+        pfn_config=pfn_config,
+        training_config=training_config,
+    )
+    cached = None
+    if training_config.cache_samples:
+        cached = list(StreamingDecisionTrainingDataset(**dataset_kwargs, epoch=0).unshuffled_samples())
+        print(f"[train_decision_model] cached {len(cached)} featurized samples in memory")
+
     backbone.train()
     for epoch in range(training_config.epochs):
-        dataset = StreamingDecisionTrainingDataset(
-            experiment_root=experiment_root,
-            target_dimension=target_dimension,
-            held_out_function_id=held_out_function_id,
-            surrogate_names=surrogate_names,
-            pfn_config=pfn_config,
-            training_config=training_config,
-            epoch=epoch,
-        )
+        dataset = StreamingDecisionTrainingDataset(**dataset_kwargs, epoch=epoch, cached_samples=cached)
         loader = DataLoader(
             dataset,
             batch_size=training_config.batch_size,
