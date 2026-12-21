@@ -1,7 +1,7 @@
 #!/bin/bash
 #PBS -N attention_banks
-#PBS -l select=1:ncpus=1:mem=8gb:scratch_local=10gb
-#PBS -l walltime=02:00:00
+#PBS -l select=1:ncpus=1:mem=4gb:scratch_local=10gb
+#PBS -l walltime=01:00:00
 
 # Build and verify the precomputed V3 context bank of one attention fold from
 # its completed run_attention_training.sh attempt. Submit all folds with:
