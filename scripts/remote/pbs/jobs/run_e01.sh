@@ -5,10 +5,12 @@
 
 # E01 portfolio opportunity on the audited production corpus. Trajectories and
 # ranking labels are identical across variants (audit), so one variant is read.
-# Stage scripts/local/analyze_portfolio_opportunity.py into cluster_jobs/e01/ first.
+# ANALYSIS=greedy runs the offline GREEDY recent-accuracy baseline instead.
+# Stage scripts/local/analyze_{portfolio_opportunity,greedy_baseline}.py into cluster_jobs/e01/ first.
 # Submit: qsub run_e01.sh    (optional -v RUN=...,VARIANT=...)
-# Output: results/e01/<RUN>/attempt_<jobid>.*/ with report.json, summary.csv,
-#         per_function.csv and portfolio_opportunity.{png,pdf}
+#         qsub -l select=1:ncpus=8:mem=8gb:scratch_local=20gb -l walltime=03:00:00 -v ANALYSIS=greedy run_e01.sh
+# Output: results/<e01|greedy>/<RUN>/attempt_<jobid>.*/ (E01: report.json, summary.csv,
+#         per_function.csv, portfolio_opportunity.{png,pdf}; GREEDY: greedy.json)
 
 set -euo pipefail
 umask 077
@@ -16,11 +18,13 @@ project=/storage/brno2/home/furdav/CMA-ES
 commit=48607c37ee826b939b4b941cc30158a5c90009af
 run=${RUN:-production_v1}
 variant=${VARIANT:-deepela_medium_50d_r10}
+analysis=${ANALYSIS:-e01}
+[[ "$analysis" == e01 || "$analysis" == greedy ]] || { echo "ANALYSIS must be e01 or greedy" >&2; exit 1; }
 corpus=$project/results/production_corpus/$run/$variant
 : "${SCRATCHDIR:?Run on a PBS compute node}"
 : "${PBS_JOBID:?Run on a PBS compute node}"
 
-base=$project/results/e01/$run
+base=$project/results/$analysis/$run
 mkdir -p "$base"
 out=$(mktemp -d "$base/attempt_${PBS_JOBID}.XXXXXX")
 cp -- "$0" "$out/job.sh"
@@ -31,7 +35,7 @@ export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONUTF8=1 T
 export UV_CACHE_DIR="$SCRATCHDIR/uv-cache" UV_PYTHON_INSTALL_DIR="$SCRATCHDIR/uv-python"
 export OPENBLAS_CORETYPE=Haswell
 export NPY_DISABLE_CPU_FEATURES="AVX512F AVX512CD AVX512_KNL AVX512_KNM AVX512_SKX AVX512_CLX AVX512_CNL AVX512_ICL"
-printf 'run=%s\nvariant=%s\n' "$run" "$variant" > "$out/request.txt"
+printf 'run=%s\nvariant=%s\nanalysis=%s\n' "$run" "$variant" "$analysis" > "$out/request.txt"
 
 stage=copy_inputs
 src="$SCRATCHDIR/corpus"
@@ -56,10 +60,10 @@ git -C "$SCRATCHDIR" init --quiet source
 git -C "$SCRATCHDIR/source" fetch --quiet --depth 1 https://github.com/vojtechblaha/CMA-ES.git "$commit"
 git -C "$SCRATCHDIR/source" checkout --quiet --detach "$commit"
 cd "$SCRATCHDIR/source"
-# The pinned analyzer mis-orders tied objective values in its history check;
-# overlay the fixed script (report.json then shows git_dirty=true and its sha256).
-cp "$project/cluster_jobs/e01/analyze_portfolio_opportunity.py" scripts/local/
-sha256sum scripts/local/analyze_portfolio_opportunity.py > "$out/analyzer.sha256"
+# The pinned E01 analyzer mis-orders tied objective values in its history check, and
+# the GREEDY script is newer than the pin: overlay both and record their sha256.
+cp "$project/cluster_jobs/e01/"analyze_*.py scripts/local/
+sha256sum scripts/local/analyze_portfolio_opportunity.py scripts/local/analyze_greedy_baseline.py > "$out/analyzer.sha256"
 
 stage=runtime_install
 curl -fsSL https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL="$SCRATCHDIR/bin" sh
@@ -74,8 +78,13 @@ stage=analysis
 timer=()
 [[ -x /usr/bin/time ]] && timer=(/usr/bin/time -f '%M' -o "$out/max_rss_kb.txt")
 start=$SECONDS
-"${timer[@]}" "$py" scripts/local/analyze_portfolio_opportunity.py \
-    --corpus-root "$src" --output-dir "$SCRATCHDIR/e01" > "$out/analysis.log" 2>&1
+if [[ "$analysis" == e01 ]]; then
+    "${timer[@]}" "$py" scripts/local/analyze_portfolio_opportunity.py \
+        --corpus-root "$src" --output-dir "$SCRATCHDIR/e01" > "$out/analysis.log" 2>&1
+    cp "$SCRATCHDIR/e01/"* "$out/"
+else
+    "${timer[@]}" "$py" scripts/local/analyze_greedy_baseline.py --corpus-root "$src" \
+        --output "$out/greedy.json" --workers "${PBS_NCPUS:-${NCPUS:-1}}" > "$out/analysis.log" 2>&1
+fi
 echo "$((SECONDS - start))" > "$out/seconds.txt"
-cp "$SCRATCHDIR/e01/"* "$out/"
 stage=completed
