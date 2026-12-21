@@ -140,7 +140,7 @@ def validate_row(row: dict, identity: tuple[int, int, int, int], generation: int
         prediction = np.asarray(row["surrogate_predictions"][name])
         require(prediction.shape == (10,), "Prediction shape mismatch")
         require(np.array_equal(row["surrogate_ranks"][name], objective_ranks(prediction)), "Prediction rank mismatch")
-    for index in np.argsort(y):
+    for index in np.argsort(y, kind="stable"):  # the collector appends ties in candidate order
         history_x.append(x[index].tolist())
         history_y.append(float(y[index]))
     return generation * 10

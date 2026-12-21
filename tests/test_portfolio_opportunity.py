@@ -8,14 +8,14 @@ from pfn_cmaes.ranking import MATCHED_CONTROL, objective_ranks
 from scripts.local.analyze_portfolio_opportunity import PORTFOLIO, analyze, main
 
 
-def write_run(root, function, *, instance=1, generations=12, predictions=None):
+def write_run(root, function, *, instance=1, generations=12, predictions=None, true_y=None):
     run_id = f"f{function}_i{instance}_d5_s42"
     path = root / run_id / "dataset.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     rows, history_x, history_y = [], [], []
     for generation in range(generations):
         x = np.arange(50).reshape(10, 5) + generation * 100 + instance
-        y = np.arange(10, dtype=float)
+        y = np.arange(10, dtype=float) if true_y is None else np.asarray(true_y, dtype=float)
         values = predictions(generation) if predictions else [y, *[y[::-1]] * 4]
         values = {name: np.asarray(value).tolist() for name, value in zip(PORTFOLIO, values, strict=True)}
         rows.append(
@@ -37,8 +37,9 @@ def write_run(root, function, *, instance=1, generations=12, predictions=None):
                 "surrogate_ranks": {name: objective_ranks(value).tolist() for name, value in values.items()},
             }
         )
-        history_x.extend(x.tolist())
-        history_y.extend(y.tolist())
+        order = np.argsort(y, kind="stable")  # as the collector appends evaluated points
+        history_x.extend(x[order].tolist())
+        history_y.extend(y[order].tolist())
     save(path, rows)
     return path, rows
 
@@ -203,3 +204,10 @@ def test_report_uses_the_validated_stream_digest(tmp_path, monkeypatch):
     report = analyze(tmp_path)
     assert all(value == 1 for value in calls.values())
     assert all(row["sha256"] == file_hash(Path(row["path"])) for row in report["sources"])
+
+
+def test_tied_true_values_keep_candidate_order_in_history(tmp_path):
+    tied = [3.0, 1.0, 1.0, 1.0, 0.0, 2.0, 1.0, 5.0, 4.0, 1.0]
+    write_run(tmp_path, 1, true_y=tied)
+    write_run(tmp_path, 8, true_y=tied)
+    assert analyze(tmp_path)["coverage"]["records_analyzed"] == 4
