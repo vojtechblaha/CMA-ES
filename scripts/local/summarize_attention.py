@@ -1,7 +1,7 @@
-"""Collect per-fold attention-head and context-bank results into one JSON summary.
+"""Collect attention-head, attention-bank and ELA/DeepELA bank results into one JSON summary.
 
-Reads the attempt folders written by run_attention_training.sh and
-run_attention_banks.sh. Stdlib only, so it runs with the login node's python3:
+Reads the attempt folders written by run_attention_training.sh,
+run_attention_banks.sh and run_feature_banks.sh. Stdlib only, so it runs with the login node's python3:
     python3 summarize_attention.py /storage/brno2/home/furdav/CMA-ES production_v1
 Writes results/attention_heads/<run>_summary.json and prints a short report.
 """
@@ -99,6 +99,48 @@ def bank(folder: Path, checkpoint_sha256: str | None) -> dict:
     return entry
 
 
+def feature_bank(root: Path) -> dict:
+    """One shared bank per representation, verified fold by fold."""
+    build = [status(a) for a in sorted((root / "build").glob("attempt_*"))]
+    entry = {"build_attempts": build}
+    done = completed(build)
+    if len(done) != 1:
+        entry["error"] = f"{len(done)} completed build attempts"
+        return entry
+    attempt = root / "build" / done[0]["attempt"]
+    report = json.loads((attempt / "precomputed" / "build_report.json").read_text(encoding="utf-8"))
+    (b,) = report["banks"]
+    entry.update(
+        completed_attempt=attempt.name,
+        report_status=report["status"],
+        rows=b["metadata"]["row_count"],
+        bytes=b["bytes"],
+        sha256=b["sha256"],
+        build_seconds=number(attempt / "seconds.txt"),
+        max_rss_kb=number(attempt / "max_rss_kb.txt"),
+        verify={},
+    )
+    for fold in range(1, 25):
+        folder = root / "verify" / f"f{fold}"
+        attempts = [status(a) for a in sorted(folder.glob("attempt_*"))]
+        ok = completed(attempts)
+        result = {"attempts": attempts}
+        if len(ok) == 1:
+            parity = json.loads((folder / ok[0]["attempt"] / "parity.json").read_text(encoding="utf-8"))
+            result.update(
+                checks=len(parity["checks"]),
+                metrics=sorted(c["metric"] for c in parity["checks"]),
+                bank_sha256_matches=parity["bank_sha256"] == b["sha256"],
+                seconds=number(folder / ok[0]["attempt"] / "seconds.txt"),
+                max_rss_kb=number(folder / ok[0]["attempt"] / "max_rss_kb.txt"),
+            )
+        entry["verify"][str(fold)] = result
+    entry["folds_verified"] = sum(
+        v.get("checks") == 3 and v.get("bank_sha256_matches") is True for v in entry["verify"].values()
+    )
+    return entry
+
+
 def summarize(project: Path, run: str) -> dict:
     folds = {}
     for fold in range(1, 25):
@@ -118,6 +160,9 @@ def summarize(project: Path, run: str) -> dict:
         "banks_verified": sum(b["report_status"] == "passed" and b["bank_matches_checkpoint"] for b in banks),
         "bank_build_seconds_total": sum(b["build_seconds"] or 0 for b in banks),
         "folds": folds,
+        "feature_banks": {
+            v: feature_bank(project / "results" / "context_banks" / run / v) for v in ("ela", "deepela_medium_50d_r10")
+        },
     }
 
 
@@ -129,7 +174,10 @@ def main() -> None:
     summary = summarize(args.project, args.run)
     output = args.project / "results" / "attention_heads" / f"{args.run}_summary.json"
     output.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    print({k: v for k, v in summary.items() if k != "folds"})
+    print({k: v for k, v in summary.items() if k not in ("folds", "feature_banks")})
+    for name, entry in summary["feature_banks"].items():
+        state = entry.get("error") or f"{entry['report_status']}, {entry['rows']} rows"
+        print(f"{name}: {state}, {entry.get('folds_verified', 0)}/24 folds verified")
     for fold, entry in summary["folds"].items():
         for kind in ("head", "bank"):
             if "error" in entry[kind]:

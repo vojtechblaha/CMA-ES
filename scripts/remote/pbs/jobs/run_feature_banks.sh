@@ -1,6 +1,6 @@
 #!/bin/bash
 #PBS -N feature_banks
-#PBS -l select=1:ncpus=1:mem=8gb:scratch_local=20gb
+#PBS -l select=1:ncpus=1:mem=4gb:scratch_local=20gb
 
 # Build the precomputed V3 context bank of one feature variant (ela or
 # deepela_medium_50d_r10) from the audited production corpus, then verify it

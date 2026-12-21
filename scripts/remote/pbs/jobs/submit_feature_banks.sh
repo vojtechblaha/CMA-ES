@@ -3,8 +3,8 @@
 # each build has succeeded. Usage: bash submit_feature_banks.sh [RUN] [BUILD_WALLTIME] [VERIFY_WALLTIME]
 set -euo pipefail
 run=${1:-production_v1}
-build_walltime=${2:-03:00:00}
-verify_walltime=${3:-04:00:00}
+build_walltime=${2:-01:00:00}
+verify_walltime=${3:-01:00:00}
 cd /storage/brno2/home/furdav/CMA-ES/cluster_jobs
 log=feature_banks_${run}_jobs.txt
 for variant in ela deepela_medium_50d_r10; do
