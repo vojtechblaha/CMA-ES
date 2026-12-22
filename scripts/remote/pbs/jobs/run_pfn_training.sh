@@ -7,6 +7,8 @@
 # gpu_cap filter, which a #PBS header cannot express).
 # TARGETS: target:metric pairs joined by "+", default the three ranking losses;
 #          e.g. "improvement_bce:kendall+improvement_mse:kendall" for E04.
+# Inputs: scaled inputs plus recent surrogate losses, the design selected by the E03 pilot
+#         (run_pfn_pilot.sh). Runs before it (production_v1) used raw inputs.
 # Output: results/pfn_training/<RUN>/f<N>/attempt_<jobid>.*/ with models/*.pt,
 #         train_<target>_<metric>.log (timestamped) and seconds per target.
 
@@ -65,13 +67,11 @@ git -C "$SCRATCHDIR/source" fetch --quiet --depth 1 https://github.com/vojtechbl
 git -C "$SCRATCHDIR/source" checkout --quiet --detach "$commit"
 printf '%s\n' "$commit" > "$out/source_commit.txt"
 cd "$SCRATCHDIR/source"
-# Committed fixes not yet in the pinned commit (e.g. --train_cache_samples), copied
-# over their repository paths; their hashes are recorded next to the results.
-overlay=$project/cluster_jobs/pfn_overlay
-if [[ -d "$overlay" ]]; then
-    (cd "$overlay" && find . -type f | sort | xargs sha256sum) > "$out/overlay.sha256"
-    cp -r "$overlay/." .
-fi
+# Committed changes newer than the pinned commit: the exact code the pilot ran. Required,
+# because the pinned commit lacks the input options; hashes are recorded with the results.
+overlay=$project/cluster_jobs/pfn_pilot_overlay
+(cd "$overlay" && find . -type f | sort | xargs sha256sum) > "$out/overlay.sha256"
+cp -r "$overlay/." .
 
 stage=runtime_install
 curl -fsSL https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL="$SCRATCHDIR/bin" sh
@@ -92,7 +92,8 @@ for spec in ${targets//+/ }; do
          --prediction_target "$target" --ranking_metric "$metric" --evolution_control top_fraction
          --train_decision_model --function_id "$fold" --dimension 5 --seed 42
          --train_epochs "$epochs" --train_batch_size 32 --train_lr 0.001 --train_weight_decay 0.00001
-         --train_hidden_dim 128 --train_shuffle_buffer 10000 --train_steps_per_epoch 10000 --device cuda)
+         --train_hidden_dim 128 --train_shuffle_buffer 10000 --train_steps_per_epoch 10000 --device cuda
+         --pfn_scale_inputs --pfn_recent_losses)
     [[ "${CACHE:-1}" == 1 ]] && cmd+=(--train_cache_samples)
     printf '%q ' "${cmd[@]}" >> "$out/commands.sh"
     printf '\n' >> "$out/commands.sh"
