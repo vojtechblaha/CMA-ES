@@ -84,7 +84,7 @@ def predict_run(rows: list[dict], models: dict) -> dict[str, np.ndarray]:
         )
         with torch.no_grad():
             for metric, model in models.items():
-                logits = model.backbone(
+                inputs = dict(
                     context_x=context_x,
                     context_y=context_y,
                     candidate_x=candidate_x,
@@ -92,6 +92,7 @@ def predict_run(rows: list[dict], models: dict) -> dict[str, np.ndarray]:
                     context_mask=context_mask,
                     candidate_mask=candidate_mask,
                 )
+                logits = model.backbone(**{name: value.to(model.device) for name, value in inputs.items()}).cpu()
                 outputs[metric].append(logits.numpy().reshape(len(batch), len(PORTFOLIO)))
     result = {metric: np.concatenate(parts).astype(np.float64) for metric, parts in outputs.items()}
     require(all(np.isfinite(v).all() for v in result.values()), "PFN returned non-finite outputs")

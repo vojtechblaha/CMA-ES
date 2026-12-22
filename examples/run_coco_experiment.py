@@ -178,6 +178,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--train_shuffle_buffer", type=int, default=4096)
     parser.add_argument("--train_steps_per_epoch", type=int, default=0)
     parser.add_argument("--train_cache_samples", action="store_true", help="featurize once and keep samples in RAM")
+    parser.add_argument("--pfn_scale_inputs", action="store_true", help="shift- and scale-invariant PFN inputs")
+    parser.add_argument("--pfn_recent_losses", action="store_true", help="add lagged surrogate losses (offline only)")
     parser.add_argument("--device", type=str, default="cpu")
 
     args = parser.parse_args(argv)
@@ -594,6 +596,8 @@ def build_trained_pfn_decision_model(
         include_optimizer_features_in_context=bool(pfn_config_dict.get("include_optimizer_features_in_context", True)),
         temperature=float(pfn_config_dict.get("temperature", 1.0)),
         tie_margin=float(pfn_config_dict.get("tie_margin", 1e-3)),
+        scale_inputs=bool(pfn_config_dict.get("scale_inputs", False)),
+        recent_losses=bool(pfn_config_dict.get("recent_losses", False)),
         prediction_target=prediction_target,
         ranking_metric=ranking_metric,
     )
@@ -818,6 +822,8 @@ def maybe_train_decision_model(args: argparse.Namespace) -> None:
         include_optimizer_features_in_context=True,
         temperature=1.0,
         tie_margin=1e-3,
+        scale_inputs=args.pfn_scale_inputs,
+        recent_losses=args.pfn_recent_losses,
     )
 
     training_config = DecisionTrainingConfig(
