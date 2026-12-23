@@ -7,8 +7,9 @@ import pytest
 import torch
 
 from examples.run_coco_experiment import FixedSurrogateDecisionModel, build_experiment_config, parse_args
+from pfn_cmaes.decision.baseline_models import GreedyRecentDecisionModel
 from pfn_cmaes.decision.pfn_model import PFNDecisionConfig, PFNDecisionModel
-from pfn_cmaes.decision.recent_accuracy import RECENT_WINDOWS
+from pfn_cmaes.decision.recent_accuracy import RECENT_WINDOWS, RecentLosses
 from pfn_cmaes.experiment import PFNSurrogateExperiment
 from pfn_cmaes.ranking import objective_ranks, ranking_distance
 from pfn_cmaes.training.decision_model_trainer import (
@@ -16,6 +17,7 @@ from pfn_cmaes.training.decision_model_trainer import (
     _iter_valid_training_records,
     _record_to_training_sample,
 )
+from scripts.local.analyze_greedy_baseline import greedy_run
 
 NAMES = ["lq_linear", "lq_quadratic", "gp_matern", "rf", "svm_rank"]
 
@@ -141,3 +143,57 @@ def test_tracking_does_not_change_the_search(tmp_path, index):
         np.testing.assert_array_equal(
             a.metadata["optimizer_state_after"]["mean"], b.metadata["optimizer_state_after"]["mean"]
         )
+
+
+class Recorder:
+    """Keeps what every surrogate predicted, in the format of a corpus record."""
+
+    def __init__(self, name, surrogate, rows):
+        self.name, self.surrogate, self.rows = name, surrogate, rows
+
+    def predict(self, history_x, history_y, query_x):
+        population = self.surrogate.predict(history_x, history_y, query_x)
+        if self.name == NAMES[0]:
+            truth = np.asarray([objective(x) for x in query_x])
+            row = {"run_id": "r", "generation_index": len(self.rows), "true_y": truth}
+            row |= {"true_ranks": objective_ranks(truth), "surrogate_predictions": {}, "surrogate_ranks": {}}
+            self.rows.append(row)
+        self.rows[-1]["surrogate_predictions"][self.name] = population.y_pred
+        self.rows[-1]["surrogate_ranks"][self.name] = objective_ranks(population.y_pred)
+        return population
+
+
+@pytest.mark.parametrize("metric,window", [("kendall", 1), ("ndcg", 50)])
+def test_online_greedy_chooses_like_the_offline_baseline(tmp_path, metric, window):
+    options = ["--selection_policy", "greedy", "--greedy_window", str(window), "--ranking_metric", metric]
+    experiment = PFNSurrogateExperiment(make_config(tmp_path, *options, "--warmup_true_evals", "100", budget=140))
+    rows = []
+    for bundle in experiment.bundles:
+        bundle.surrogate = Recorder(bundle.name, bundle.surrogate, rows)
+    logs = experiment.run(objective).logs[10:]
+    assert len(logs) == 8 and len(rows) == 18
+    expected = [chosen for chosen, _ in greedy_run(rows, metric, window, 10)]
+    actual = [
+        ranking_distance(row["true_ranks"], row["surrogate_ranks"][log.surrogate_name], metric)
+        for row, log in zip(rows[10:], logs, strict=True)
+    ]
+    assert actual == expected
+    assert logs[0].metadata["decision_metadata"]["window"] == window
+
+
+def test_greedy_switches_after_the_window_turns():
+    model = GreedyRecentDecisionModel("kendall", 3)
+    recent = RecentLosses("r", NAMES, model.recent_loss_metric, windows=model.recent_loss_windows)
+    y, chosen = np.arange(5.0), []
+    for good in (0, 0, 0, 3, 3, 3):
+        recent.observe(y, [y if i == good else y[::-1] for i in range(5)])
+        state = type("State", (), {"metadata": {"recent_losses": recent.features()}})
+        chosen.append(model.score(state, NAMES).metadata["selected_index"])
+    assert chosen == [0, 0, 0, 0, 3, 3]
+
+
+def test_greedy_options_are_checked(tmp_path):
+    greedy = ["--selection_policy", "greedy"]
+    for extra in (greedy, ["--greedy_window", "5"], [*greedy, "--greedy_window", "5"]):  # last one lacks a warm-up
+        with pytest.raises(SystemExit):
+            make_config(tmp_path, *extra, budget=200)

@@ -81,10 +81,11 @@ incompatible datasets/checkpoints. Use separate experiment names for different c
 ### Shared online initialization
 
 For the new study, add `--warmup_true_evals 100 --pop_size 10` to every online
-evaluation command, including fixed, random, round-robin, and learned selectors.
+evaluation command, including fixed, random, round-robin, greedy, and learned selectors.
 The first ten populations use pure CMA-ES: every candidate is truly evaluated,
-with no selector queries or surrogate predictions. These 100 evaluations count
-inside `--max_true_evals`. With `top_fraction` at 0.5, subsequent populations use
+with no selector queries. Surrogates are fitted only for selectors that use recent
+losses (greedy, and PFN checkpoints trained with `--pfn_recent_losses`), which fit all
+five in every generation. These 100 evaluations count inside `--max_true_evals`. With `top_fraction` at 0.5, subsequent populations use
 five true evaluations. Warm-up logs have `surrogate_name: null`, empty decision
 scores, and `decision_metadata.warmup: true`; summaries record requested, required,
 and actual warm-up counts. Model/checkpoint loading still happens at startup.
@@ -97,6 +98,10 @@ a full population and can leave more budget unused. Feature-based selectors also
 require at least 100 preceding true observations. Round robin and random policies
 keep their existing absolute-generation indexing; the first post-warm-up decision
 has generation index ten in this protocol.
+
+Greedy (`--selection_policy greedy --greedy_window K`) picks the surrogate with the
+lowest mean `--ranking_metric` loss over the last K generations. Take K from `chosen_k`
+of the held-out function and metric in the offline GREEDY report.
 
 The default is zero, preserving the previous custom-PFN initialization and the
 feature path's automatic warm-up. Dataset collection remains an all-true trajectory

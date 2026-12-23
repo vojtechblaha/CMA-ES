@@ -9,7 +9,7 @@ from .config import ExperimentConfig
 from .controllers.dataset_generator import DatasetGenerationController
 from .controllers.decision_controller import DecisionController
 from .controllers.surrogate_bundle import SurrogateBundle
-from .decision.recent_accuracy import RecentLosses
+from .decision.recent_accuracy import RECENT_WINDOWS, RecentLosses
 from .history import EvaluationHistory
 from .landscape_features import HISTORY_WINDOW
 from .metrics import CounterfactualImprovementMetric
@@ -119,7 +119,12 @@ class PFNSurrogateExperiment:
         # Selectors with recent-loss inputs need every surrogate's predictions in every generation.
         recent_metric = None if collecting else getattr(self.decision_model, "recent_loss_metric", None)
         recent = (
-            RecentLosses(run_id, [bundle.name for bundle in self.bundles], recent_metric)
+            RecentLosses(
+                run_id,
+                [bundle.name for bundle in self.bundles],
+                recent_metric,
+                windows=getattr(self.decision_model, "recent_loss_windows", RECENT_WINDOWS),
+            )
             if recent_metric is not None
             else None
         )

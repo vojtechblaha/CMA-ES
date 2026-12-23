@@ -23,20 +23,28 @@ RECENT_WINDOWS = (1, 5, 20)
 class RecentLosses:
     """Feed one run's records in generation order; `features` never uses the current generation."""
 
-    def __init__(self, run_id: str, surrogate_names: Sequence[str], metric: str, warmup_generations: int = 10) -> None:
+    def __init__(
+        self,
+        run_id: str,
+        surrogate_names: Sequence[str],
+        metric: str,
+        warmup_generations: int = 10,
+        windows: Sequence[int] = RECENT_WINDOWS,
+    ) -> None:
+        self.windows = tuple(windows)
         self.names = list(surrogate_names)
         self.metric = metric
         self.warmup_generations = warmup_generations
-        self.recent: deque[np.ndarray] = deque(maxlen=max(RECENT_WINDOWS))
+        self.recent: deque[np.ndarray] = deque(maxlen=max(self.windows))
         self.rng = np.random.default_rng(zlib.crc32(run_id.encode()))
         self.generation = 0
 
     def features(self) -> np.ndarray:
         """Mean loss per window and surrogate, flattened; 0.5 (no ordering information) before any data."""
         if not self.recent:
-            return np.full(len(RECENT_WINDOWS) * len(self.names), 0.5)
+            return np.full(len(self.windows) * len(self.names), 0.5)
         losses = np.asarray(self.recent)
-        return np.concatenate([losses[-window:].mean(axis=0) for window in RECENT_WINDOWS])
+        return np.concatenate([losses[-window:].mean(axis=0) for window in self.windows])
 
     def update(self, record: dict[str, Any]) -> None:
         if int(record["generation_index"]) != self.generation:
