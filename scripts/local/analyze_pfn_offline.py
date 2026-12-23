@@ -121,6 +121,8 @@ def evaluate_function(job: tuple) -> list[dict]:
 
     function, paths, models_root, dimension, warmup = job
     torch.set_num_threads(1)
+    # Attention produces denormals that slow CPU inference about 5x; outputs are unchanged.
+    torch.set_flush_denormal(True)
     models = load_models(models_root, function, dimension)
     runs = []
     for path in paths:
