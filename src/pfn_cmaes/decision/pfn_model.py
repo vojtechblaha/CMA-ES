@@ -202,7 +202,8 @@ class PFNStateFeaturizer:
     def _scale_optimizer_features(self, state: GenerationState, features: np.ndarray) -> np.ndarray:
         """Log scales, and stagnation in place of the raw incumbent value (which identifies the function)."""
         generation, dimension, population, _, sigma, evaluations = features.astype(np.float64)
-        y = np.asarray(state.evaluated_history_y, dtype=np.float64).reshape(-1)
+        # Corpus records store at most 512 points; online runs must use the same window.
+        y = np.asarray(state.evaluated_history_y, dtype=np.float64).reshape(-1)[-512:]
         stagnation = (len(y) - 1 - int(np.argmin(y))) / max(population, 1.0) if len(y) else 0.0
         return np.asarray(
             [
@@ -211,7 +212,7 @@ class PFNStateFeaturizer:
                 population / 10,
                 np.log1p(stagnation) / 5,
                 np.log10(max(sigma, 1e-12)) / 5,
-                np.log1p(min(evaluations, 512.0)) / 5,  # corpus records store at most 512 points
+                np.log1p(min(evaluations, 512.0)) / 5,
             ],
             dtype=np.float32,
         )
@@ -352,6 +353,11 @@ class PFNDecisionModel(DecisionModel):
             self.backbone = self.backbone.to(self.device)
         if hasattr(self.backbone, "eval"):
             self.backbone.eval()
+
+    @property
+    def recent_loss_metric(self) -> str | None:
+        """Loss the run must track for `recent_losses` inputs, or None when they are off."""
+        return self.config.ranking_metric if self.config.recent_losses else None
 
     def score(
         self,

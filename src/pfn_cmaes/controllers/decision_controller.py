@@ -73,7 +73,8 @@ class DecisionController:
         if len(set(surrogate_names)) != len(surrogate_names):
             raise ValueError(f"Bundle names must be unique, got {surrogate_names!r}")
 
-        candidate_x = np.asarray(candidate_x, dtype=np.float32)
+        # Keep float64: scaled PFN inputs need differences below float32 resolution late in a run.
+        candidate_x = np.asarray(candidate_x, dtype=np.float64)
         if candidate_x.ndim != 2:
             raise ValueError(f"candidate_x must have shape [M, D], got {candidate_x.shape}.")
         candidate_x = np.nan_to_num(
@@ -85,8 +86,8 @@ class DecisionController:
 
         optimizer_state = dict(optimizer_state)
 
-        history_x = np.asarray(history.x, dtype=np.float32)
-        history_y = np.asarray(history.y, dtype=np.float32).reshape(-1)
+        history_x = np.asarray(history.x, dtype=np.float64)
+        history_y = np.asarray(history.y, dtype=np.float64).reshape(-1)
 
         if history_x.ndim != 2:
             raise ValueError(f"history.x must have shape [N, D], got {history_x.shape}.")
@@ -114,9 +115,9 @@ class DecisionController:
 
         inferred_dim = int(history_x.shape[1]) if history_x.shape[0] > 0 else int(candidate_x.shape[1])
 
-        incumbent_x = np.asarray(history.incumbent_x, dtype=np.float32).reshape(-1)
+        incumbent_x = np.asarray(history.incumbent_x, dtype=np.float64).reshape(-1)
         if incumbent_x.size == 0:
-            incumbent_x = np.zeros(inferred_dim, dtype=np.float32)
+            incumbent_x = np.zeros(inferred_dim, dtype=np.float64)
         elif len(incumbent_x) != inferred_dim:
             raise ValueError(f"incumbent_x must have length {inferred_dim}, got {len(incumbent_x)}.")
 

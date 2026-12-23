@@ -9,6 +9,7 @@ from .config import ExperimentConfig
 from .controllers.dataset_generator import DatasetGenerationController
 from .controllers.decision_controller import DecisionController
 from .controllers.surrogate_bundle import SurrogateBundle
+from .decision.recent_accuracy import RecentLosses
 from .history import EvaluationHistory
 from .landscape_features import HISTORY_WINDOW
 from .metrics import CounterfactualImprovementMetric
@@ -63,6 +64,23 @@ class PFNSurrogateExperiment:
             clip_value=config.dataset.metric_clip_value,
         )
 
+    @staticmethod
+    def _predict(
+        bundle: SurrogateBundle, history: EvaluationHistory, candidate_x: np.ndarray, optimizer_state: dict
+    ) -> SurrogatePopulation:
+        if hasattr(bundle.surrogate, "set_optimizer_state"):
+            bundle.surrogate.set_optimizer_state(optimizer_state)
+        # scikit-learn's SVR advances NumPy's global generator, which pycma samples from. Restoring it
+        # gives every selector the same random numbers, whichever surrogates it fits.
+        rng_state = np.random.get_state()
+        try:
+            population = bundle.surrogate.predict(history.x, history.y, candidate_x)
+        finally:
+            np.random.set_state(rng_state)
+        if not np.array_equal(population.x, candidate_x):
+            raise ValueError("Surrogate predictions must preserve candidate_x row order.")
+        return population
+
     def run(self, objective: Callable[[np.ndarray], float]) -> RunSummary:
         run_cfg = self.config.run
         run_id = f"f{run_cfg.function_id}_i{run_cfg.instance_id}_d{run_cfg.dimension}_s{run_cfg.seed}"
@@ -98,6 +116,13 @@ class PFNSurrogateExperiment:
             self.config.dataset.collect_improvement_labels,
         )
         decision_controller = DecisionController(decision_model=self.decision_model)
+        # Selectors with recent-loss inputs need every surrogate's predictions in every generation.
+        recent_metric = None if collecting else getattr(self.decision_model, "recent_loss_metric", None)
+        recent = (
+            RecentLosses(run_id, [bundle.name for bundle in self.bundles], recent_metric)
+            if recent_metric is not None
+            else None
+        )
 
         generation_index = 0
         while generation_index < run_cfg.max_generations and history.num_evaluations < run_cfg.max_true_evals:
@@ -182,6 +207,14 @@ class PFNSurrogateExperiment:
                 )
             else:
                 optimizer_state_before = optimizer.get_state()
+                predictions = (
+                    {
+                        bundle.name: self._predict(bundle, history, candidate_x, optimizer_state_before)
+                        for bundle in self.bundles
+                    }
+                    if recent is not None
+                    else {}
+                )
                 if warming_up or (extractor is not None and features is None):
                     # No artificial padding, oracle features or random-model fallback.
                     if (
@@ -212,12 +245,23 @@ class PFNSurrogateExperiment:
                         optimizer_state=optimizer_state_before,
                         generation_index=generation_index,
                         run_metadata=run_meta,
-                        state_metadata={"landscape_features": features} if extractor is not None else None,
+                        state_metadata={
+                            **({"landscape_features": features} if extractor is not None else {}),
+                            **({"recent_losses": recent.features()} if recent is not None else {}),
+                        },
                     )
-                    if hasattr(chosen_bundle.surrogate, "set_optimizer_state"):
-                        chosen_bundle.surrogate.set_optimizer_state(optimizer_state_before)
-                    surrogate_population = chosen_bundle.surrogate.predict(history.x, history.y, candidate_x)
+                    surrogate_population = predictions.get(chosen_bundle.name)
+                    if surrogate_population is None:
+                        surrogate_population = self._predict(
+                            chosen_bundle, history, candidate_x, optimizer_state_before
+                        )
                     ec_result = chosen_bundle.evolution_control.select_and_evaluate(surrogate_population, objective)
+                if recent is not None:
+                    # Controls return points sorted by value: map them back to candidate rows.
+                    rows = [
+                        int(np.flatnonzero(np.all(candidate_x == x, axis=1))[0]) for x in ec_result.true_evaluated.x
+                    ]
+                    recent.observe(ec_result.true_evaluated.y, [p.y_pred[rows] for p in predictions.values()])
                 optimizer.tell(ec_result.merged_ranking.x, ec_result.merged_ranking.y)
                 history.append(ec_result.true_evaluated)
                 true_ratio = len(ec_result.true_evaluated.y) / max(len(candidate_x), 1)

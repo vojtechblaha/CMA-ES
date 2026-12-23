@@ -3,7 +3,8 @@
 Only points that a deployed run would have evaluated enter the losses: all candidates during the
 shared initialization, afterwards the top half ranked by one surrogate. The corpus follows pure
 CMA-ES, so no selector's own choices exist there; a seeded random surrogate stands in for them,
-which keeps the inputs independent of any particular selection policy.
+which keeps the inputs independent of any particular selection policy. Online runs call `observe`
+with the points their own choices evaluated.
 """
 
 from __future__ import annotations
@@ -46,8 +47,10 @@ class RecentLosses:
         behavior = int(self.rng.integers(len(self.names)))
         if self.generation >= self.warmup_generations:
             evaluated = np.argsort(predictions[behavior], kind="stable")[: max(1, len(truth) // 2)]
-        ranks = objective_ranks(truth[evaluated])
-        self.recent.append(
-            np.asarray([ranking_distance(ranks, objective_ranks(p[evaluated]), self.metric) for p in predictions])
-        )
+        self.observe(truth[evaluated], [p[evaluated] for p in predictions])
+
+    def observe(self, truth: np.ndarray, predictions: Sequence[np.ndarray]) -> None:
+        """Add one generation: true values of the evaluated points and every surrogate's predictions there."""
+        ranks = objective_ranks(truth)
+        self.recent.append(np.asarray([ranking_distance(ranks, objective_ranks(p), self.metric) for p in predictions]))
         self.generation += 1

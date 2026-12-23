@@ -179,7 +179,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--train_steps_per_epoch", type=int, default=0)
     parser.add_argument("--train_cache_samples", action="store_true", help="featurize once and keep samples in RAM")
     parser.add_argument("--pfn_scale_inputs", action="store_true", help="shift- and scale-invariant PFN inputs")
-    parser.add_argument("--pfn_recent_losses", action="store_true", help="add lagged surrogate losses (offline only)")
+    parser.add_argument(
+        "--pfn_recent_losses",
+        action="store_true",
+        help="add lagged surrogate losses; online, all surrogates are fitted every generation",
+    )
     parser.add_argument("--device", type=str, default="cpu")
 
     args = parser.parse_args(argv)
