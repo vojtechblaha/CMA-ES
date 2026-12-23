@@ -18,6 +18,7 @@ from pfn_cmaes.config import (
     SurrogateSpec,
 )
 from pfn_cmaes.decision.baseline_models import (
+    GreedyRecentDecisionModel,
     RoundRobinDecisionModel,
     UniformRandomDecisionModel,
 )
@@ -146,7 +147,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--selection_policy",
-        choices=("pfn", "uniform_random", "round_robin"),
+        choices=("pfn", "uniform_random", "round_robin", "greedy"),
         default="pfn",
         help="Decision policy used when --fixed_surrogate is not set.",
     )
@@ -155,6 +156,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         type=int,
         default=0,
         help="RNG seed for uniform_random; independent of --seed used by CMA-ES.",
+    )
+    parser.add_argument(
+        "--greedy_window",
+        type=int,
+        help="Generations averaged by the greedy policy; use the chosen_k of the held-out function.",
     )
     parser.add_argument(
         "--round_robin_offset",
@@ -177,6 +183,13 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--train_max_records", type=int, default=0)
     parser.add_argument("--train_shuffle_buffer", type=int, default=4096)
     parser.add_argument("--train_steps_per_epoch", type=int, default=0)
+    parser.add_argument("--train_cache_samples", action="store_true", help="featurize once and keep samples in RAM")
+    parser.add_argument("--pfn_scale_inputs", action="store_true", help="shift- and scale-invariant PFN inputs")
+    parser.add_argument(
+        "--pfn_recent_losses",
+        action="store_true",
+        help="add lagged surrogate losses; online, all surrogates are fitted every generation",
+    )
     parser.add_argument("--device", type=str, default="cpu")
 
     args = parser.parse_args(argv)
@@ -186,6 +199,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error("--warmup_true_evals must be non-negative and a multiple of --pop_size")
     if args.model_type == "tabpfn_v3" and args.prediction_target != "ranking":
         parser.error("--model_type tabpfn_v3 requires --prediction_target ranking")
+    if (args.selection_policy == "greedy") != (args.greedy_window is not None):
+        parser.error("--selection_policy greedy and --greedy_window go together")
+    if args.selection_policy == "greedy" and (
+        args.greedy_window < 1 or args.prediction_target != "ranking" or args.warmup_true_evals < 1
+    ):
+        parser.error("greedy needs --greedy_window >= 1, --prediction_target ranking and --warmup_true_evals > 0")
     if args.context_size < 1 or args.tabpfn_estimators < 1:
         parser.error("context_size and tabpfn_estimators must be positive")
     if args.precomputed_context_root is not None and (
@@ -593,6 +612,8 @@ def build_trained_pfn_decision_model(
         include_optimizer_features_in_context=bool(pfn_config_dict.get("include_optimizer_features_in_context", True)),
         temperature=float(pfn_config_dict.get("temperature", 1.0)),
         tie_margin=float(pfn_config_dict.get("tie_margin", 1e-3)),
+        scale_inputs=bool(pfn_config_dict.get("scale_inputs", False)),
+        recent_losses=bool(pfn_config_dict.get("recent_losses", False)),
         prediction_target=prediction_target,
         ranking_metric=ranking_metric,
     )
@@ -624,6 +645,10 @@ def build_or_load_decision_model(
     if args.selection_policy == "uniform_random":
         print(f"[decision_model] using uniform random selector with seed={args.selector_seed}")
         return UniformRandomDecisionModel(selector_seed=args.selector_seed)
+
+    if args.selection_policy == "greedy":
+        print(f"[decision_model] using greedy selector: {args.ranking_metric}, window={args.greedy_window}")
+        return GreedyRecentDecisionModel(args.ranking_metric, args.greedy_window)
 
     if args.selection_policy == "round_robin":
         print(f"[decision_model] using round robin selector with offset={args.round_robin_offset}")
@@ -748,6 +773,8 @@ def build_experiment_config(args: argparse.Namespace) -> ExperimentConfig:
     selection_description = (
         f"fixed-{args.fixed_surrogate}"
         if args.fixed_surrogate is not None
+        else f"policy-greedy_{args.ranking_metric}_window-{args.greedy_window}"
+        if args.selection_policy == "greedy"
         else f"policy-{args.selection_policy}_selectorseed-{args.selector_seed}"
     )
 
@@ -817,6 +844,8 @@ def maybe_train_decision_model(args: argparse.Namespace) -> None:
         include_optimizer_features_in_context=True,
         temperature=1.0,
         tie_margin=1e-3,
+        scale_inputs=args.pfn_scale_inputs,
+        recent_losses=args.pfn_recent_losses,
     )
 
     training_config = DecisionTrainingConfig(
@@ -833,6 +862,7 @@ def maybe_train_decision_model(args: argparse.Namespace) -> None:
         shuffle_buffer_size=args.train_shuffle_buffer,
         steps_per_epoch=None if args.train_steps_per_epoch <= 0 else args.train_steps_per_epoch,
         seed=args.seed,
+        cache_samples=args.train_cache_samples,
     )
 
     train_decision_model(

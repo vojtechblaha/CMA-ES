@@ -1,4 +1,4 @@
-"""Run the README's exact pipeline arguments at trivial scale in isolated outputs."""
+"""Run the exact pipeline arguments from docs/pipelines.md at trivial scale in isolated outputs."""
 
 import json
 import os
@@ -15,7 +15,7 @@ from pfn_cmaes.ranking import RANKING_METRICS, objective_ranks
 def test_readme_pipeline_commands(tmp_path):
     root = Path(__file__).resolve().parents[1]
     section = (
-        (root / "README.md")
+        (root / "docs/pipelines.md")
         .read_text(encoding="utf-8")
         .split("<!-- pipeline-smoke-commands:start -->", 1)[1]
         .split("<!-- pipeline-smoke-commands:end -->", 1)[0]

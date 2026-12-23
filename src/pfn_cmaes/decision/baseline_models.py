@@ -93,3 +93,37 @@ class RoundRobinDecisionModel(DecisionModel):
                 "selected_index": selected_index,
             },
         )
+
+
+class GreedyRecentDecisionModel(DecisionModel):
+    """Pick the surrogate with the lowest mean ranking loss over the last `window` generations.
+
+    Online counterpart of scripts/local/analyze_greedy_baseline.py, which also selects the window
+    per held-out function. The run supplies the losses, computed only on evaluated points.
+    """
+
+    def __init__(self, metric: str, window: int):
+        if window < 1:
+            raise ValueError("window must be positive.")
+        self.recent_loss_metric = metric
+        self.recent_loss_windows = (int(window),)
+
+    def score(
+        self,
+        state: GenerationState,
+        surrogate_names: list[str],
+    ) -> SurrogateDecision:
+        losses = np.asarray(state.metadata["recent_losses"], dtype=float)
+        if losses.shape != (len(surrogate_names),):
+            raise ValueError("GREEDY needs one recent loss per surrogate.")
+        selected_index = int(np.argmin(losses))  # exact ties: portfolio order, as offline
+        return SurrogateDecision(
+            goodness={name: -float(loss) for name, loss in zip(surrogate_names, losses, strict=True)},
+            chosen_surrogate_name=surrogate_names[selected_index],
+            metadata={
+                "model_type": "greedy_recent_decision_model",
+                "ranking_metric": self.recent_loss_metric,
+                "window": self.recent_loss_windows[0],
+                "selected_index": selected_index,
+            },
+        )

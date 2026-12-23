@@ -284,6 +284,40 @@ def test_training_seed_controls_weights_independently_of_ambient_rng(tmp_path):
     assert any(not torch.equal(first[key], changed[key]) for key in first)
 
 
+def test_cached_samples_train_identical_weights(tmp_path):
+    torch.set_num_threads(1)
+    record, specs = make_record()
+    writer = JSONLWriter(tmp_path / "f1_i1_d2_s42" / "dataset.jsonl")
+    for generation in range(6):
+        writer.append(replace(record, generation_index=generation + 1))
+    names = [spec.name for spec in specs]
+    config = DecisionTrainingConfig(
+        prediction_target="ranking",
+        ranking_metric="kendall",
+        common_evolution_control=common_control_metadata(specs, "ranking"),
+        epochs=3,
+        batch_size=2,
+        hidden_dim=16,
+        shuffle_buffer_size=3,
+        seed=42,
+        print_class_stats=False,
+    )
+
+    def train(cache):
+        path = train_decision_model(
+            experiment_root=tmp_path,
+            target_dimension=2,
+            held_out_function_id=2,
+            surrogate_names=names,
+            pfn_config=PFNDecisionConfig(),
+            training_config=replace(config, cache_samples=cache),
+        )
+        return torch.load(path, weights_only=True)["model_state_dict"]
+
+    streamed, cached = train(False), train(True)
+    assert all(torch.equal(streamed[key], cached[key]) for key in streamed)
+
+
 def test_common_control_overrides_and_missing_checkpoint(tmp_path):
     args = parse_args(
         [

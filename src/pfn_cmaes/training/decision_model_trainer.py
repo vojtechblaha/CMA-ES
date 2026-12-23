@@ -12,6 +12,7 @@ from torch import nn
 from torch.utils.data import DataLoader, IterableDataset
 
 from ..decision.pfn_model import PFNDecisionConfig, PFNStateFeaturizer
+from ..decision.recent_accuracy import RecentLosses
 from ..ranking import (
     MATCHED_CONTROL,
     MATCHED_IMPROVEMENT_TARGETS,
@@ -151,6 +152,8 @@ class DecisionTrainingConfig:
     shuffle_buffer_size: int = 4096
     steps_per_epoch: int | None = None
     seed: int = 0
+    # Featurize once and keep samples in RAM; the shuffle and batches stay identical to streaming.
+    cache_samples: bool = False
 
     comparable_margin: float = 0.10
     min_positive_labels: int = 1
@@ -200,10 +203,10 @@ def _record_to_training_sample(
 ) -> TrainingSample:
     state = GenerationState(
         generation_index=int(record["generation_index"]),
-        evaluated_history_x=np.asarray(record["history_x"], dtype=np.float32),
-        evaluated_history_y=np.asarray(record["history_y"], dtype=np.float32),
-        candidate_x=np.asarray(record["candidate_x"], dtype=np.float32),
-        incumbent_x=np.asarray(record["incumbent_x"], dtype=np.float32),
+        evaluated_history_x=np.asarray(record["history_x"], dtype=np.float64),
+        evaluated_history_y=np.asarray(record["history_y"], dtype=np.float64),
+        candidate_x=np.asarray(record["candidate_x"], dtype=np.float64),
+        incumbent_x=np.asarray(record["incumbent_x"], dtype=np.float64),
         incumbent_y=float(record["incumbent_y"]),
         optimizer_state=dict(record["optimizer_state"]),
         metadata=dict(record.get("metadata", {})),
@@ -228,11 +231,15 @@ def _iter_valid_training_records(
     max_records: int | None = None,
     prediction_target: str = "improvement",
     common_evolution_control: dict | None = None,
+    recent_loss_metric: str | None = None,
 ) -> Iterator[dict[str, Any]]:
     yielded = 0
     skipped_invalid = 0
 
     for dataset_file in find_dataset_files(experiment_root):
+        recent = None
+        if recent_loss_metric is not None:
+            recent = RecentLosses(dataset_file.parent.name, surrogate_names, recent_loss_metric)
         with dataset_file.open("r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
@@ -245,6 +252,9 @@ def _iter_valid_training_records(
                     continue
                 if int(rec["function_id"]) == held_out_function_id:
                     continue
+                if recent is not None:  # before any skip: later generations need every earlier one
+                    rec.setdefault("metadata", {})["recent_losses"] = recent.features()
+                    recent.update(rec)
 
                 if not _is_valid_record(rec, surrogate_names, prediction_target):
                     if prediction_target in MATCHED_IMPROVEMENT_TARGETS and rec.get("history_y"):
@@ -317,16 +327,27 @@ class StreamingDecisionTrainingDataset(IterableDataset):
         pfn_config: PFNDecisionConfig,
         training_config: DecisionTrainingConfig,
         epoch: int,
+        cached_samples: list[TrainingSample] | None = None,
     ) -> None:
+        self.cached_samples = cached_samples
         self.experiment_root = experiment_root
         self.target_dimension = int(target_dimension)
         self.held_out_function_id = int(held_out_function_id)
         self.surrogate_names = list(surrogate_names)
         self.featurizer = PFNStateFeaturizer(pfn_config)
+        self.recent_loss_metric = training_config.ranking_metric if pfn_config.recent_losses else None
         self.training_config = training_config
         self.epoch = int(epoch)
 
     def __iter__(self) -> Iterator[TrainingSample]:
+        samples = iter(self.cached_samples) if self.cached_samples is not None else self.unshuffled_samples()
+        yield from _shuffle_buffered(
+            samples,
+            buffer_size=self.training_config.shuffle_buffer_size,
+            seed=self.training_config.seed + self.epoch,
+        )
+
+    def unshuffled_samples(self) -> Iterator[TrainingSample]:
         records = _iter_valid_training_records(
             experiment_root=self.experiment_root,
             target_dimension=self.target_dimension,
@@ -335,21 +356,15 @@ class StreamingDecisionTrainingDataset(IterableDataset):
             max_records=self.training_config.max_records,
             prediction_target=self.training_config.prediction_target,
             common_evolution_control=self.training_config.common_evolution_control,
+            recent_loss_metric=self.recent_loss_metric,
         )
-        samples = (
-            _record_to_training_sample(
+        for record in records:
+            yield _record_to_training_sample(
                 record,
                 surrogate_names=self.surrogate_names,
                 featurizer=self.featurizer,
                 training_config=self.training_config,
             )
-            for record in records
-        )
-        yield from _shuffle_buffered(
-            samples,
-            buffer_size=self.training_config.shuffle_buffer_size,
-            seed=self.training_config.seed + self.epoch,
-        )
 
 
 def collate_variable_set_batch(
@@ -565,6 +580,7 @@ def _first_valid_training_record(
     surrogate_names: Sequence[str],
     prediction_target: str = "improvement",
     common_evolution_control: dict | None = None,
+    recent_loss_metric: str | None = None,
 ) -> dict[str, Any]:
     for record in _iter_valid_training_records(
         experiment_root=experiment_root,
@@ -574,6 +590,7 @@ def _first_valid_training_record(
         max_records=1,
         prediction_target=prediction_target,
         common_evolution_control=common_evolution_control,
+        recent_loss_metric=recent_loss_metric,
     ):
         return record
 
@@ -601,6 +618,7 @@ def train_decision_model(
         surrogate_names=surrogate_names,
         prediction_target=training_config.prediction_target,
         common_evolution_control=training_config.common_evolution_control,
+        recent_loss_metric=training_config.ranking_metric if pfn_config.recent_losses else None,
     )
 
     if training_config.print_class_stats:
@@ -654,17 +672,22 @@ def train_decision_model(
         else nn.BCEWithLogitsLoss(pos_weight=pos_weight)
     )
 
+    dataset_kwargs = dict(
+        experiment_root=experiment_root,
+        target_dimension=target_dimension,
+        held_out_function_id=held_out_function_id,
+        surrogate_names=surrogate_names,
+        pfn_config=pfn_config,
+        training_config=training_config,
+    )
+    cached = None
+    if training_config.cache_samples:
+        cached = list(StreamingDecisionTrainingDataset(**dataset_kwargs, epoch=0).unshuffled_samples())
+        print(f"[train_decision_model] cached {len(cached)} featurized samples in memory")
+
     backbone.train()
     for epoch in range(training_config.epochs):
-        dataset = StreamingDecisionTrainingDataset(
-            experiment_root=experiment_root,
-            target_dimension=target_dimension,
-            held_out_function_id=held_out_function_id,
-            surrogate_names=surrogate_names,
-            pfn_config=pfn_config,
-            training_config=training_config,
-            epoch=epoch,
-        )
+        dataset = StreamingDecisionTrainingDataset(**dataset_kwargs, epoch=epoch, cached_samples=cached)
         loader = DataLoader(
             dataset,
             batch_size=training_config.batch_size,
@@ -793,6 +816,8 @@ def train_decision_model(
                 "include_optimizer_features_in_context": pfn_config.include_optimizer_features_in_context,
                 "temperature": pfn_config.temperature,
                 "tie_margin": pfn_config.tie_margin,
+                "scale_inputs": pfn_config.scale_inputs,
+                "recent_losses": pfn_config.recent_losses,
             },
             "backbone_type": "set_conditioned_pfn",
             "backbone_config": {

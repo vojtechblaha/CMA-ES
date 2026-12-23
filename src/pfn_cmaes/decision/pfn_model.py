@@ -37,6 +37,10 @@ class PFNDecisionConfig:
     temperature: float = 1.0
     prediction_target: str = "improvement"
     ranking_metric: str = "kendall"
+    # Shift- and scale-invariant inputs instead of raw coordinates, objective values and step sizes.
+    scale_inputs: bool = False
+    # Append lagged surrogate losses, read from state.metadata["recent_losses"].
+    recent_losses: bool = False
 
     def __post_init__(self) -> None:
         if self.prediction_target not in PREDICTION_TARGETS or self.ranking_metric not in RANKING_METRICS:
@@ -75,6 +79,12 @@ class PFNStateFeaturizer:
         x_hist, y_hist = self._extract_history(state)
         cand_x = self._extract_candidates(state)
         optimizer_features = self._extract_optimizer_features(state)
+        if self.config.scale_inputs:
+            optimizer_features = self._scale_optimizer_features(state, optimizer_features)
+        if self.config.recent_losses:
+            optimizer_features = np.concatenate([optimizer_features, self._extract_recent_losses(state)])
+        if self.config.scale_inputs:
+            x_hist, y_hist, cand_x, scaled_candidates = self._scale_geometry(state)
 
         context_x = self._build_context_features(
             x_hist=x_hist,
@@ -83,13 +93,17 @@ class PFNStateFeaturizer:
         )
         context_y = self._build_context_targets(
             y_hist=y_hist,
-            incumbent_y=float(state.incumbent_y),
+            incumbent_y=0.0 if self.config.scale_inputs else float(state.incumbent_y),
         )
-        candidate_x = self._build_candidate_features(
-            candidate_x=cand_x,
-            incumbent_x=np.asarray(state.incumbent_x, dtype=np.float32),
-            optimizer_features=optimizer_features,
-        )
+        if self.config.scale_inputs:
+            repeated = np.repeat(optimizer_features[None, :], len(cand_x), axis=0)
+            candidate_x = np.concatenate([cand_x, scaled_candidates, repeated], axis=1)
+        else:
+            candidate_x = self._build_candidate_features(
+                candidate_x=cand_x,
+                incumbent_x=np.asarray(state.incumbent_x, dtype=np.float32),
+                optimizer_features=optimizer_features,
+            )
         action_ids = np.arange(len(surrogate_names), dtype=np.int64)
 
         context_x = self._sanitize_array(context_x)
@@ -162,6 +176,53 @@ class PFNStateFeaturizer:
             dtype=np.float32,
         )
         return self._sanitize_array(feats)
+
+    def _scale_geometry(self, state: GenerationState) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """History and candidates relative to the incumbent in units of the recent search spread.
+
+        Uses float64: late in a run, coordinate and objective differences are below float32 resolution.
+        """
+        x = np.asarray(state.evaluated_history_x, dtype=np.float64)[-self.config.max_history :]
+        y = np.asarray(state.evaluated_history_y, dtype=np.float64).reshape(-1)[-self.config.max_history :]
+        candidates = np.asarray(state.candidate_x, dtype=np.float64)
+        incumbent = np.asarray(state.incumbent_x, dtype=np.float64)
+        if len(y) == 0:
+            raise ValueError("scale_inputs needs evaluated history.")
+        spread = np.maximum(x.std(axis=0), 1e-12)
+        excess = y - y.min()
+        positive = excess[excess > 0]
+        excess = np.log1p(excess / np.median(positive)) if len(positive) else excess
+        return (
+            np.clip((x - incumbent) / spread, -10, 10),
+            excess,
+            candidates / 5.0,  # BBOB search domain is [-5, 5]
+            np.clip((candidates - incumbent) / spread, -10, 10),
+        )
+
+    def _scale_optimizer_features(self, state: GenerationState, features: np.ndarray) -> np.ndarray:
+        """Log scales, and stagnation in place of the raw incumbent value (which identifies the function)."""
+        generation, dimension, population, _, sigma, evaluations = features.astype(np.float64)
+        # Corpus records store at most 512 points; online runs must use the same window.
+        y = np.asarray(state.evaluated_history_y, dtype=np.float64).reshape(-1)[-512:]
+        stagnation = (len(y) - 1 - int(np.argmin(y))) / max(population, 1.0) if len(y) else 0.0
+        return np.asarray(
+            [
+                np.log1p(generation) / 5,
+                dimension,
+                population / 10,
+                np.log1p(stagnation) / 5,
+                np.log10(max(sigma, 1e-12)) / 5,
+                np.log1p(min(evaluations, 512.0)) / 5,
+            ],
+            dtype=np.float32,
+        )
+
+    @staticmethod
+    def _extract_recent_losses(state: GenerationState) -> np.ndarray:
+        values = (state.metadata or {}).get("recent_losses")
+        if values is None:
+            raise ValueError("recent_losses inputs are enabled but state.metadata has none.")
+        return np.asarray(values, dtype=np.float32)
 
     def _build_context_features(
         self,
@@ -293,6 +354,11 @@ class PFNDecisionModel(DecisionModel):
         if hasattr(self.backbone, "eval"):
             self.backbone.eval()
 
+    @property
+    def recent_loss_metric(self) -> str | None:
+        """Loss the run must track for `recent_losses` inputs, or None when they are off."""
+        return self.config.ranking_metric if self.config.recent_losses else None
+
     def score(
         self,
         state: GenerationState,
@@ -388,6 +454,10 @@ class PFNDecisionModel(DecisionModel):
     def _load_backbone(self, checkpoint_path: str) -> PFNBackboneProtocol:
         checkpoint = torch.load(Path(checkpoint_path), map_location=self.device, weights_only=True)
         self.trained_surrogate_names = list(checkpoint.get("surrogate_names", []))
+        saved_inputs = checkpoint.get("pfn_config", {})
+        for option in ("scale_inputs", "recent_losses"):
+            if bool(saved_inputs.get(option, False)) != getattr(self.config, option):
+                raise ValueError(f"Checkpoint {option} does not match PFNDecisionConfig.")
         if checkpoint.get("prediction_target", "improvement") != self.config.prediction_target:
             raise ValueError("Checkpoint prediction target does not match PFNDecisionConfig.")
         if self.config.prediction_target in MATCHED_IMPROVEMENT_TARGETS:
