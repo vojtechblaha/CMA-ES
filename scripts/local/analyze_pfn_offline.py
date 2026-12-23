@@ -99,6 +99,22 @@ def predict_run(rows: list[dict], models: dict) -> dict[str, np.ndarray]:
     return result
 
 
+def predict_eligible(run_id: str, rows: list[dict], models: dict, warmup: int) -> dict[str, np.ndarray]:
+    """Outputs after the warm-up. Recent-loss inputs differ by metric and need the run's whole history."""
+    from pfn_cmaes.decision.recent_accuracy import RecentLosses
+
+    if not next(iter(models.values())).config.recent_losses:
+        return predict_run(rows[warmup:], models)
+    outputs = {}
+    for metric, model in models.items():
+        recent = RecentLosses(run_id, PORTFOLIO, metric)
+        for row in rows:
+            row["metadata"]["recent_losses"] = recent.features()
+            recent.update(row)
+        outputs.update(predict_run(rows[warmup:], {metric: model}))
+    return outputs
+
+
 def evaluate_function(job: tuple) -> list[dict]:
     """True losses and PFN outputs for every eligible state, one entry per run."""
     import torch
@@ -113,10 +129,10 @@ def evaluate_function(job: tuple) -> list[dict]:
         for generation, row in enumerate(rows):
             require(row["generation_index"] == generation, f"Missing generation in {path}")
             require(row["function_id"] == function, f"Function mismatch in {path}")
-        rows = rows[warmup:]
+        everything, rows = rows, rows[warmup:]
         entry = {"function": function, "instance": int(RUN_PATTERN.fullmatch(path.parent.name)[2]), "states": len(rows)}
         if rows:
-            entry["logits"] = predict_run(rows, models)
+            entry["logits"] = predict_eligible(path.parent.name, everything, models, warmup)
             entry["losses"] = {
                 metric: np.asarray(
                     [

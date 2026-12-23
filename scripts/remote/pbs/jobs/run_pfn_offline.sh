@@ -1,22 +1,23 @@
 #!/bin/bash
 #PBS -N pfn_offline
-#PBS -l select=1:ncpus=8:mem=8gb:scratch_local=20gb
-#PBS -l walltime=02:00:00
+#PBS -l select=1:ncpus=8:mem=10gb:scratch_local=20gb
+#PBS -l walltime=01:30:00
 
 # Offline held-out evaluation of the 72 custom-PFN ranking checkpoints (E03) against
 # SBS, the per-state oracle, a constant predictor and GREEDY. CPU inference only.
 # Stage scripts/local/analyze_pfn_offline.py into cluster_jobs/pfn_offline/ first.
-# Submit: qsub run_pfn_offline.sh    (optional -v RUN=...)
+# Submit: qsub run_pfn_offline.sh    (optional -v RUN=...,CORPUS=...)
 # Output: results/pfn_offline/<RUN>/attempt_<jobid>.*/ (pfn_offline.json, states.npz)
 
 set -euo pipefail
 umask 077
 project=/storage/brno2/home/furdav/CMA-ES
 commit=52daba44304607e9be6de843f21771472b656508
-run=${RUN:-production_v1}
-corpus=$project/results/production_corpus/$run/matched
+run=${RUN:-production_v2}
+data_run=${CORPUS:-production_v1}
+corpus=$project/results/production_corpus/$data_run/matched
 models=$project/results/pfn_training/$run
-greedy=$project/results/greedy/$run
+greedy=$project/results/greedy/$data_run
 : "${SCRATCHDIR:?Run on a PBS compute node}"
 : "${PBS_JOBID:?Run on a PBS compute node}"
 
@@ -69,7 +70,10 @@ git -C "$SCRATCHDIR/source" fetch --quiet --depth 1 https://github.com/vojtechbl
 git -C "$SCRATCHDIR/source" checkout --quiet --detach "$commit"
 cd "$SCRATCHDIR/source"
 printf '%s\n' "$commit" > "$out/source_commit.txt"
-# The evaluation script is newer than the pinned commit: overlay it and record its sha256.
+# Newer than the pinned commit: the code the models were trained with, then the evaluation script.
+overlay=$project/cluster_jobs/pfn_pilot_overlay
+(cd "$overlay" && find . -type f | sort | xargs sha256sum) > "$out/overlay.sha256"
+cp -r "$overlay/." .
 cp "$project/cluster_jobs/pfn_offline/analyze_pfn_offline.py" scripts/local/
 sha256sum scripts/local/analyze_pfn_offline.py > "$out/analyzer.sha256"
 

@@ -5,6 +5,7 @@ import pytest
 import torch
 
 from pfn_cmaes.decision.pfn_model import PFNDecisionConfig, PFNDecisionModel
+from pfn_cmaes.decision.recent_accuracy import RecentLosses
 from pfn_cmaes.ranking import MATCHED_CONTROL, RANKING_METRICS
 from pfn_cmaes.stubs.decision_models import PFNBackboneConfig, SetConditionedPFNBackbone
 from pfn_cmaes.types import GenerationState
@@ -46,23 +47,31 @@ def test_holm_is_monotone_and_capped():
     assert holm([0.9, 0.8]) == [1.0, 1.0]
 
 
-def test_batched_outputs_match_deployed_model_and_reject_wrong_fold(tmp_path):
+@pytest.mark.parametrize("recent_losses", [False, True])
+def test_batched_outputs_match_deployed_model_and_reject_wrong_fold(tmp_path, recent_losses):
     corpus, models = tmp_path / "corpus", tmp_path / "models"
     models.mkdir()
+    context_dim, candidate_dim = (28, 31) if recent_losses else (13, 16)
+    y = np.arange(10)
     for function in (1, 8):
-        path, rows = write_run(corpus, function, generations=14)
+        # A half-right surrogate, so the three losses (and their histories) differ.
+        path, rows = write_run(
+            corpus, function, generations=14, predictions=lambda g: [np.roll(y, (g * i) % 7) for i in range(5)]
+        )
         for row in rows:
             row.update(incumbent_x=[0.0] * 5, incumbent_y=0.0)
         save(path, rows)
         for metric in RANKING_METRICS:
             torch.manual_seed(function)
             config = PFNBackboneConfig(hidden_dim=16)
-            pfn = PFNDecisionConfig(max_history=128, prediction_target="ranking", ranking_metric=metric)
+            pfn = PFNDecisionConfig(
+                max_history=128, prediction_target="ranking", ranking_metric=metric, recent_losses=recent_losses
+            )
             pfn_config = {k: v for k, v in asdict(pfn).items() if k != "checkpoint_path"}
             checkpoint = {
-                "model_state_dict": SetConditionedPFNBackbone(13, 16, config).state_dict(),
-                "context_dim": 13,
-                "candidate_dim": 16,
+                "model_state_dict": SetConditionedPFNBackbone(context_dim, candidate_dim, config).state_dict(),
+                "context_dim": context_dim,
+                "candidate_dim": candidate_dim,
                 "backbone_config": asdict(config),
                 "pfn_config": pfn_config,
                 "surrogate_names": list(PORTFOLIO),
@@ -77,31 +86,35 @@ def test_batched_outputs_match_deployed_model_and_reject_wrong_fold(tmp_path):
     runs = collect(corpus, models)
     assert [run["states"] for run in runs] == [4, 4]
     # The last f8 state, scored alone by the model used online, gives the same distances.
-    path = models / "decision_model_dim5_heldout_f8_ranking_kendall.pt"
-    deployed = PFNDecisionModel(
-        config=PFNDecisionConfig(checkpoint_path=str(path), max_history=128, prediction_target="ranking")
-    )
-    row = rows[-1]
-    state = GenerationState(
-        generation_index=row["generation_index"],
-        evaluated_history_x=np.asarray(row["history_x"]),
-        evaluated_history_y=np.asarray(row["history_y"]),
-        candidate_x=np.asarray(row["candidate_x"]),
-        incumbent_x=np.zeros(5),
-        incumbent_y=0.0,
-        optimizer_state=row["optimizer_state"],
-        metadata=row["metadata"],
-    )
-    expected = list(deployed.score(state, list(PORTFOLIO)).metadata["predicted_distances"].values())
-    assert 1 / (1 + np.exp(-runs[1]["logits"]["kendall"][-1])) == pytest.approx(expected, abs=1e-5)
+    row, histories = rows[-1], []
+    for metric in RANKING_METRICS:
+        path = models / f"decision_model_dim5_heldout_f8_ranking_{metric}.pt"
+        options = dict(max_history=128, prediction_target="ranking", ranking_metric=metric, recent_losses=recent_losses)
+        deployed = PFNDecisionModel(config=PFNDecisionConfig(checkpoint_path=str(path), **options))
+        recent = RecentLosses("f8_i1_d5_s42", PORTFOLIO, metric)
+        for earlier in rows[:-1]:
+            recent.update(earlier)
+        histories.append(recent.features())
+        state = GenerationState(
+            generation_index=row["generation_index"],
+            evaluated_history_x=np.asarray(row["history_x"]),
+            evaluated_history_y=np.asarray(row["history_y"]),
+            candidate_x=np.asarray(row["candidate_x"]),
+            incumbent_x=np.zeros(5),
+            incumbent_y=0.0,
+            optimizer_state=row["optimizer_state"],
+            metadata={**row["metadata"], "recent_losses": recent.features()},
+        )
+        expected = list(deployed.score(state, list(PORTFOLIO)).metadata["predicted_distances"].values())
+        assert 1 / (1 + np.exp(-runs[1]["logits"][metric][-1])) == pytest.approx(expected, abs=1e-5)
+    assert not np.allclose(histories[0], histories[1]) and not np.allclose(histories[0], histories[2])
 
     greedy = {(r["function_id"], r["metric"]): r for r in analyze_greedy(corpus)["per_function"]}
-    # Every state repeats the same losses, so force a gap by checking only the state guard.
     greedy[(1, "kendall")] = {**greedy[(1, "kendall")], "oracle_loss": 0.5}
     with pytest.raises(ValueError, match="different states"):
         summarize(runs, greedy=greedy, bootstrap=10)
 
     wrong = models / "decision_model_dim5_heldout_f1_ranking_kendall.pt"
-    wrong.write_bytes(path.read_bytes())
+    wrong.write_bytes((models / "decision_model_dim5_heldout_f8_ranking_kendall.pt").read_bytes())
     with pytest.raises(ValueError, match="holds out another function"):
         collect(corpus, models)
